@@ -15,8 +15,11 @@
 #include "System.h"
 #include "DataConversion/DataConversion.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
+#include "Processor/Processor.pkg"
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -39,6 +42,10 @@ void PrintUsage()
 	              L"  --base-path <dir>  Directory relative preference paths resolve against (default: working directory)\n"
 	              L"  --throttle         Pace execution to the speed of the emulated hardware\n"
 	              L"  --no-mkdir         Do not create missing preference directories\n"
+	              L"  --trace-dump <f>   Capture an execution trace and write it to <f>\n"
+	              L"  --trace-device <n> Instance name of the processor to trace (default: the first one found)\n"
+	              L"  --trace-length <n> Maximum trace entries retained (default 1000000). The log is a ring,\n"
+	              L"                     so a run that overflows it loses the START of the run\n"
 	              L"  --help             Show this message\n";
 }
 
@@ -52,7 +59,7 @@ std::wstring ToWide(const char* text)
 struct Options
 {
 	Options()
-	:frameCount(10), frameTimeInNanoseconds(DefaultFrameTimeInNanoseconds), throttle(false), createDirectories(true), showHelp(false)
+	:frameCount(10), frameTimeInNanoseconds(DefaultFrameTimeInNanoseconds), throttle(false), createDirectories(true), showHelp(false), traceLength(1000000)
 	{ }
 
 	std::wstring modulePath;
@@ -62,7 +69,76 @@ struct Options
 	bool throttle;
 	bool createDirectories;
 	bool showHelp;
+	std::wstring traceDumpPath;
+	std::wstring traceDeviceName;
+	unsigned int traceLength;
 };
+
+//----------------------------------------------------------------------------------------------------------------------
+// Trace capture, for the cycle-equivalence gate. See tests/equivalence/README.md for the
+// dump format and for why the comparison treats each field the way it does.
+//----------------------------------------------------------------------------------------------------------------------
+IProcessor* FindTraceProcessor(const std::list<IDevice*>& devices, const std::wstring& requestedName, std::wstring& resolvedName)
+{
+	IProcessor* firstProcessor = 0;
+	std::wstring firstProcessorName;
+	for (IDevice* device : devices)
+	{
+		// Processor derives from both Device and GenericAccessBase<IProcessor>, so this is a
+		// cross-cast between two unrelated bases rather than a downcast.
+		IProcessor* processor = dynamic_cast<IProcessor*>(device);
+		if (processor == 0)
+		{
+			continue;
+		}
+		std::wstring instanceName = device->GetDeviceInstanceName();
+		if (!requestedName.empty())
+		{
+			if (instanceName == requestedName)
+			{
+				resolvedName = instanceName;
+				return processor;
+			}
+			continue;
+		}
+		if (firstProcessor == 0)
+		{
+			firstProcessor = processor;
+			firstProcessorName = instanceName;
+		}
+	}
+	resolvedName = firstProcessorName;
+	return firstProcessor;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool WriteTraceDump(IProcessor& processor, const std::wstring& deviceName, const std::wstring& path, size_t& entriesWritten)
+{
+	// Marshal::Ret has to be materialized into a real vector before it can be inspected.
+	std::vector<IProcessor::TraceLogEntry> traceLog = processor.GetTraceLog();
+	entriesWritten = traceLog.size();
+
+	std::ofstream stream(UTF16ToUTF8(path).c_str(), std::ios::binary | std::ios::trunc);
+	if (!stream.is_open())
+	{
+		return false;
+	}
+
+	// The header is comment lines so the comparator ignores them, but they make a dump
+	// self-describing: a file whose provenance is unknown is useless as a reference.
+	stream << "# exodus trace dump\n";
+	stream << "# device\t" << UTF16ToUTF8(deviceName) << "\n";
+	stream << "# fields\tcycle\taddress\topcode\targs\ttime\n";
+	for (const IProcessor::TraceLogEntry& entry : traceLog)
+	{
+		stream << entry.currentCycle << '\t'
+		       << std::hex << std::uppercase << entry.address << std::dec << '\t'
+		       << UTF16ToUTF8(entry.disassemblyOpcode) << '\t'
+		       << UTF16ToUTF8(entry.disassemblyArgs) << '\t'
+		       << std::setprecision(17) << entry.currentTime << '\n';
+	}
+	return stream.good();
+}
 
 //----------------------------------------------------------------------------------------------------------------------
 bool ParseOptions(int argc, char** argv, Options& options)
@@ -70,7 +146,8 @@ bool ParseOptions(int argc, char** argv, Options& options)
 	for (int i = 1; i < argc; ++i)
 	{
 		std::string argument = argv[i];
-		bool argumentTakesValue = (argument == "--frames") || (argument == "--frame-ns") || (argument == "--base-path");
+		bool argumentTakesValue = (argument == "--frames") || (argument == "--frame-ns") || (argument == "--base-path")
+		                       || (argument == "--trace-dump") || (argument == "--trace-device") || (argument == "--trace-length");
 		if (argumentTakesValue && ((i + 1) >= argc))
 		{
 			std::wcerr << L"exodus-probe: missing value for " << ToWide(argv[i]) << L"\n";
@@ -101,6 +178,18 @@ bool ParseOptions(int argc, char** argv, Options& options)
 		else if (argument == "--no-mkdir")
 		{
 			options.createDirectories = false;
+		}
+		else if (argument == "--trace-dump")
+		{
+			options.traceDumpPath = UTF8ToUTF16(argv[++i]);
+		}
+		else if (argument == "--trace-device")
+		{
+			options.traceDeviceName = UTF8ToUTF16(argv[++i]);
+		}
+		else if (argument == "--trace-length")
+		{
+			options.traceLength = (unsigned int)std::strtoul(argv[++i], 0, 10);
 		}
 		else if (!argument.empty() && (argument[0] == '-'))
 		{
@@ -230,6 +319,31 @@ int main(int argc, char** argv)
 	// reproducible.
 	system.Initialize();
 
+	// Arm trace capture before the first instruction executes, so the dump starts at a known
+	// reset state. Note that the trace log is a bounded ring: if the run produces more entries
+	// than the configured length, the START of the run is discarded and two dumps taken with
+	// different lengths will not line up.
+	IProcessor* traceProcessor = 0;
+	std::wstring traceProcessorName;
+	if (!options.traceDumpPath.empty())
+	{
+		traceProcessor = FindTraceProcessor(loadedDevices, options.traceDeviceName, traceProcessorName);
+		if (traceProcessor == 0)
+		{
+			std::wcerr << L"exodus-probe: no processor device found to trace";
+			if (!options.traceDeviceName.empty())
+			{
+				std::wcerr << L" matching \"" << options.traceDeviceName << L"\"";
+			}
+			std::wcerr << L'\n';
+			return 1;
+		}
+		traceProcessor->SetTraceLength(options.traceLength);
+		traceProcessor->SetTraceDisassemble(true);
+		traceProcessor->SetTraceEnabled(true);
+		std::wcout << L"  tracing:   " << traceProcessorName << L" (max " << options.traceLength << L" entries)\n";
+	}
+
 	// Advance the machine a bounded number of frames. ExecuteSystemStep runs the whole
 	// system forward by the requested amount of emulated time and returns once it is done,
 	// so this loop is the headless equivalent of letting the system run, but with a hard
@@ -249,6 +363,20 @@ int main(int argc, char** argv)
 	if (wallTimeInSeconds > 0.0)
 	{
 		std::wcout << L"  speed:     " << (emulatedTimeInSeconds / wallTimeInSeconds) << L"x realtime\n";
+	}
+
+	// Stop tracing before reading the log back, so the dump is a consistent snapshot rather
+	// than a view of a buffer that is still being appended to.
+	if (traceProcessor != 0)
+	{
+		traceProcessor->SetTraceEnabled(false);
+		size_t traceEntriesWritten = 0;
+		if (!WriteTraceDump(*traceProcessor, traceProcessorName, options.traceDumpPath, traceEntriesWritten))
+		{
+			std::wcerr << L"exodus-probe: failed to write trace dump to " << options.traceDumpPath << L'\n';
+			return 1;
+		}
+		std::wcout << L"  trace:     " << traceEntriesWritten << L" entries -> " << options.traceDumpPath << L'\n';
 	}
 
 	std::wcout << L"  log:\n";

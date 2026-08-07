@@ -1020,12 +1020,15 @@ public:
 	inline std::array<ElementType, ArraySize> MarshalTo() const
 	{
 		std::array<ElementType, ArraySize> result;
-		MarshalToInternal<true>(result);
+		// Unlike the specialization above, MarshalToInternal is not a template here, so it
+		// takes no explicit template argument. Passing one was accepted by MSVC only because
+		// this specialization is never instantiated in the Windows build.
+		MarshalToInternal(result);
 		return result;
 	}
 	inline void MarshalTo(std::array<ElementType, ArraySize>& targetObject) const
 	{
-		MarshalToInternal<true>(targetObject);
+		MarshalToInternal(targetObject);
 	}
 
 	// Capacity methods

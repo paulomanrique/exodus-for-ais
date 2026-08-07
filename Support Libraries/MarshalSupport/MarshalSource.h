@@ -743,44 +743,44 @@ protected:
 
 private:
 	// Marshalling methods
-	template<bool performMove, size_t TupleElementNo, class... Args>
+	template<bool performMove, size_t TupleElementNo, class... TupleArgs>
 	class CreateElementMarshallersHelper { };
-	template<size_t TupleElementNo, class... Args>
-	class CreateElementMarshallersHelper<true, TupleElementNo, Args...>
+	template<size_t TupleElementNo, class... TupleArgs>
+	class CreateElementMarshallersHelper<true, TupleElementNo, TupleArgs...>
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(std::move(sourceObject)));
-			CreateElementMarshallersHelper<true, TupleElementNo-1, Args...>::CreateElementMarshallers(elementMarshallers, sourceObject);
+			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(std::move(sourceObject)));
+			CreateElementMarshallersHelper<true, TupleElementNo-1, TupleArgs...>::CreateElementMarshallers(elementMarshallers, sourceObject);
 		}
 	};
-	template<class... Args>
-	class CreateElementMarshallersHelper<true, 0, Args...>
+	template<class... TupleArgs>
+	class CreateElementMarshallersHelper<true, 0, TupleArgs...>
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<0>(std::move(sourceObject)));
+			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<0>(std::move(sourceObject)));
 		}
 	};
-	template<size_t TupleElementNo, class... Args>
-	class CreateElementMarshallersHelper<false, TupleElementNo, Args...>
+	template<size_t TupleElementNo, class... TupleArgs>
+	class CreateElementMarshallersHelper<false, TupleElementNo, TupleArgs...>
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], const std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], const std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(sourceObject));
-			CreateElementMarshallersHelper<false, TupleElementNo-1, Args...>::CreateElementMarshallers(elementMarshallers, sourceObject);
+			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(sourceObject));
+			CreateElementMarshallersHelper<false, TupleElementNo-1, TupleArgs...>::CreateElementMarshallers(elementMarshallers, sourceObject);
 		}
 	};
-	template<class... Args>
-	class CreateElementMarshallersHelper<false, 0, Args...>
+	template<class... TupleArgs>
+	class CreateElementMarshallersHelper<false, 0, TupleArgs...>
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], const std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], const std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<0>(sourceObject));
+			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<0>(sourceObject));
 		}
 	};
 
@@ -823,23 +823,23 @@ protected:
 
 private:
 	// Marshalling methods
-	template<size_t TupleElementNo, class... Args>
+	template<size_t TupleElementNo, class... TupleArgs>
 	class CreateElementMarshallersHelper
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(std::move(sourceObject)));
-			CreateElementMarshallersHelper<TupleElementNo-1, Args...>::CreateElementMarshallers(elementMarshallers, sourceObject);
+			elementMarshallers[TupleElementNo] = (new Internal::NestedMarshaller<typename std::tuple_element<TupleElementNo, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<TupleElementNo>(std::move(sourceObject)));
+			CreateElementMarshallersHelper<TupleElementNo-1, TupleArgs...>::CreateElementMarshallers(elementMarshallers, sourceObject);
 		}
 	};
-	template<class... Args>
-	class CreateElementMarshallersHelper<0, Args...>
+	template<class... TupleArgs>
+	class CreateElementMarshallersHelper<0, TupleArgs...>
 	{
 	public:
-		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<Args...>>::value], std::tuple<Args...>& sourceObject)
+		static void CreateElementMarshallers(Internal::INestedMarshallerBase* (&elementMarshallers)[std::tuple_size<std::tuple<TupleArgs...>>::value], std::tuple<TupleArgs...>& sourceObject)
 		{
-			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<Args...>>::type>())->AddKeyWithReturn(std::get<0>(std::move(sourceObject)));
+			elementMarshallers[0] = (new Internal::NestedMarshaller<typename std::tuple_element<0, std::tuple<TupleArgs...>>::type>())->AddKeyWithReturn(std::get<0>(std::move(sourceObject)));
 		}
 	};
 

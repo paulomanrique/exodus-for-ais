@@ -80,8 +80,10 @@ private:
 	static no check(std::tuple<Args...>*);
 #endif
 #ifdef MARSHALSUPPORT_CPP11SUPPORTED
-	template<class T, class Deleter>
-	static no check(std::unique_ptr<T, Deleter>*);
+	// Note that the pointee parameter is deliberately not named T: the enclosing class
+	// template already has a parameter named T, and shadowing it is ill-formed outside MSVC.
+	template<class PointeeType, class Deleter>
+	static no check(std::unique_ptr<PointeeType, Deleter>*);
 #endif
 	template<class ElementType>
 	static yes check(ElementType*);

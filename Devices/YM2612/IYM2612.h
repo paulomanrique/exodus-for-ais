@@ -1,5 +1,6 @@
 #ifndef __IYM2612_H__
 #define __IYM2612_H__
+#include <cmath>
 #include "GenericAccess/GenericAccess.pkg"
 #include <string>
 

@@ -1,4 +1,5 @@
 #include "System.h"
+#include "PlatformKeyCodes.h"
 #include "HierarchicalStorage/HierarchicalStorage.pkg"
 #include "Stream/Stream.pkg"
 #include "ZIP/ZIP.pkg"

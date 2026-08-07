@@ -1,5 +1,6 @@
 #include "ZIPFileEntry.h"
 #include "Deflate.h"
+#include <ctime>
 #include "WindowsSupport/WindowsSupport.pkg"
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -71,6 +72,7 @@ bool ZIPFileEntry::Compress(Stream::IStream& source, unsigned int inputCacheSize
 	}
 
 	// Write the current system time as the modification time for the file
+#ifdef _WIN32
 	SYSTEMTIME systemTime;
 	FILETIME fileTime;
 	WORD dosTime = 0;
@@ -80,6 +82,25 @@ bool ZIPFileEntry::Compress(Stream::IStream& source, unsigned int inputCacheSize
 	FileTimeToDosDateTime(&fileTime, &dosDate, &dosTime);
 	_localFileHeader.modFileDate = dosDate;
 	_localFileHeader.modFileTime = dosTime;
+#else
+	// The ZIP format stores modification times in the MS-DOS packed format, so build it
+	// directly from local time rather than routing through the Win32 FILETIME conversions.
+	// Layout: date is year-since-1980 in bits 15-9, month in 8-5, day in 4-0; time is hour
+	// in bits 15-11, minute in 10-5, and seconds DIVIDED BY TWO in 4-0, which is why the
+	// format has two-second resolution.
+	std::time_t currentTime = std::time(0);
+	std::tm localTime;
+	localtime_r(&currentTime, &localTime);
+	// Years before 1980 cannot be represented at all; clamp rather than wrap around into a
+	// date that looks valid but is decades wrong.
+	int yearsSince1980 = (localTime.tm_year + 1900) - 1980;
+	if (yearsSince1980 < 0)
+	{
+		yearsSince1980 = 0;
+	}
+	_localFileHeader.modFileDate = (unsigned short)(((yearsSince1980 & 0x7F) << 9) | (((localTime.tm_mon + 1) & 0x0F) << 5) | (localTime.tm_mday & 0x1F));
+	_localFileHeader.modFileTime = (unsigned short)(((localTime.tm_hour & 0x1F) << 11) | ((localTime.tm_min & 0x3F) << 5) | ((localTime.tm_sec / 2) & 0x1F));
+#endif
 
 	// Write header information for the data we just compressed
 	//##TODO## Fix up the version to extract and compression method settings here

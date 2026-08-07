@@ -1,3 +1,4 @@
+#include <cmath>
 #include "YM2612.h"
 #include "DataConversion/DataConversion.pkg"
 #include <functional>

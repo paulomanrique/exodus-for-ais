@@ -28,6 +28,17 @@ struct BITMAPFILEHEADER
 	DWORD bfOffBits;
 };
 
+// The original OS/2 1.x bitmap header, 12 bytes. Still encountered in the wild, and the
+// loader uses its size as the discriminator for which header version a file carries.
+struct BITMAPCOREHEADER
+{
+	DWORD bcSize;
+	WORD bcWidth;
+	WORD bcHeight;
+	WORD bcPlanes;
+	WORD bcBitCount;
+};
+
 struct BITMAPINFOHEADER
 {
 	DWORD biSize;

@@ -2125,7 +2125,9 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 		else
 		{
 			_vsramLastRenderReadCache = ((unsigned int)_vsram->ReadLatest(0x4C+0) << 8) | (unsigned int)_vsram->ReadLatest(0x4C+1);
-			_vsramLastRenderReadCache &= ((unsigned int)_vsram->ReadLatest(0x4E+0) << 8) | (unsigned int)_vsram->ReadLatest(0x4E+1);
+			// Note the spacing around the additions: "0x4E+0" lexes as a single, invalid
+			// preprocessing number, since E followed by a sign continues an exponent.
+			_vsramLastRenderReadCache &= ((unsigned int)_vsram->ReadLatest(0x4E + 0) << 8) | (unsigned int)_vsram->ReadLatest(0x4E + 1);
 		}
 
 		// Note that the sprite overflow and collision flags are cleared when the status

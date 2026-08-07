@@ -1659,7 +1659,9 @@ void S315_5313::DigitalRenderReadVscrollData(unsigned int screenColumnNumber, un
 		// process passes into the undefined upper region of VSRAM, the returned value is
 		// the ANDed result of the last two entries in VSRAM.
 		vsramReadCache = ((unsigned int)_vsram->ReadCommitted(0x4C+0) << 8) | (unsigned int)_vsram->ReadCommitted(0x4C+1);
-		vsramReadCache &= ((unsigned int)_vsram->ReadCommitted(0x4E+0) << 8) | (unsigned int)_vsram->ReadCommitted(0x4E+1);
+		// Note the spacing around the additions: "0x4E+0" lexes as a single, invalid
+		// preprocessing number, since E followed by a sign continues an exponent.
+		vsramReadCache &= ((unsigned int)_vsram->ReadCommitted(0x4E + 0) << 8) | (unsigned int)_vsram->ReadCommitted(0x4E + 1);
 	}
 
 	// Break the vscroll data into its two component parts. The format of the vscroll data

@@ -131,13 +131,13 @@ DataType RandomTimeAccessBuffer<DataType, TimesliceType>::Read(unsigned int addr
 {
 	switch (accessTarget.target)
 	{
-	case accessTarget.TARGET_COMMITTED:
+	case AccessTarget::TARGET_COMMITTED:
 		return ReadCommitted(address);
-	case accessTarget.TARGET_COMMITTED_TIME:
+	case AccessTarget::TARGET_COMMITTED_TIME:
 		return ReadCommitted(address, accessTarget.time);
-	case accessTarget.TARGET_LATEST:
+	case AccessTarget::TARGET_LATEST:
 		return ReadLatest(address);
-	case accessTarget.TARGET_TIME:
+	case AccessTarget::TARGET_TIME:
 		return Read(address, accessTarget.time);
 	}
 	DebugAssert(false);
@@ -150,13 +150,13 @@ void RandomTimeAccessBuffer<DataType, TimesliceType>::Write(unsigned int address
 {
 	switch (accessTarget.target)
 	{
-	case accessTarget.TARGET_COMMITTED:
+	case AccessTarget::TARGET_COMMITTED:
 		WriteCommitted(address, data);
 		return;
-	case accessTarget.TARGET_LATEST:
+	case AccessTarget::TARGET_LATEST:
 		WriteLatest(address, data);
 		return;
-	case accessTarget.TARGET_TIME:
+	case AccessTarget::TARGET_TIME:
 		Write(address, accessTarget.time, data);
 		return;
 	}
@@ -169,13 +169,13 @@ DataType RandomTimeAccessBuffer<DataType, TimesliceType>::Read(unsigned int addr
 {
 	switch (accessTarget->target)
 	{
-	case accessTarget->TARGET_COMMITTED:
+	case AccessTarget::TARGET_COMMITTED:
 		return ReadCommitted(address);
-	case accessTarget->TARGET_COMMITTED_TIME:
+	case AccessTarget::TARGET_COMMITTED_TIME:
 		return ReadCommitted(address, accessTarget->time);
-	case accessTarget->TARGET_LATEST:
+	case AccessTarget::TARGET_LATEST:
 		return ReadLatest(address);
-	case accessTarget->TARGET_TIME:
+	case AccessTarget::TARGET_TIME:
 		return Read(address, accessTarget->time);
 	}
 	DebugAssert(false);
@@ -188,13 +188,13 @@ void RandomTimeAccessBuffer<DataType, TimesliceType>::Write(unsigned int address
 {
 	switch (accessTarget->target)
 	{
-	case accessTarget->TARGET_COMMITTED:
+	case AccessTarget::TARGET_COMMITTED:
 		WriteCommitted(address, data);
 		return;
-	case accessTarget->TARGET_LATEST:
+	case AccessTarget::TARGET_LATEST:
 		WriteLatest(address, data);
 		return;
-	case accessTarget->TARGET_TIME:
+	case AccessTarget::TARGET_TIME:
 		Write(address, accessTarget->time, data);
 		return;
 	}

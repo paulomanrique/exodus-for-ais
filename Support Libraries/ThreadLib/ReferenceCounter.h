@@ -15,11 +15,19 @@ reached, that the counter will definitely not change again.
 */
 #ifndef __REFERENCECOUNTER_H__
 #define __REFERENCECOUNTER_H__
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
+#else
+#include <cstdint>
+#endif
 
 //##FIX## These methods can be replaced with a call to InterlockedIncrement and
 // InterlockedDecrement
+#ifdef _WIN32
 typedef LONG ReferenceCounterType;
+#else
+typedef std::int32_t ReferenceCounterType;
+#endif
 ReferenceCounterType ReferenceCounterIncrement(volatile ReferenceCounterType& referenceCounter);
 ReferenceCounterType ReferenceCounterDecrement(volatile ReferenceCounterType& referenceCounter);
 

@@ -12,16 +12,22 @@ void DeleteSystem(ISystemGUIInterface* system)
 }
 
 #ifdef EX_DLLINTERFACE
-extern "C" __declspec(dllexport) unsigned int GetInterfaceVersion()
+#ifdef _WIN32
+#define EX_EXPORT __declspec(dllexport)
+#else
+#define EX_EXPORT __attribute__((visibility("default")))
+#endif
+extern "C" EX_EXPORT unsigned int GetInterfaceVersion()
 {
 	return EXODUS_INTERFACEVERSION;
 }
 
-extern "C" __declspec(dllexport) bool GetSystemEntry(unsigned int entryNo, ISystemInfo& entry)
+extern "C" EX_EXPORT bool GetSystemEntry(unsigned int entryNo, ISystemInfo& entry)
 {
 	// Retrieve any required information from the version info table for our assembly
 	std::wstring copyrightText;
 	std::wstring commentsText;
+#ifdef _WIN32
 	HMODULE moduleHandle = NULL;
 	BOOL getModuleHandleExReturn = GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)GetSystemEntry, &moduleHandle);
 	if (getModuleHandleExReturn != 0)
@@ -30,6 +36,7 @@ extern "C" __declspec(dllexport) bool GetSystemEntry(unsigned int entryNo, ISyst
 		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_LEGALCOPYRIGHT, copyrightText);
 		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_COMMENTS, commentsText);
 	}
+#endif
 
 	switch (entryNo)
 	{
@@ -39,4 +46,5 @@ extern "C" __declspec(dllexport) bool GetSystemEntry(unsigned int entryNo, ISyst
 	}
 	return false;
 }
+#undef EX_EXPORT
 #endif

@@ -1,6 +1,10 @@
 #ifndef __AUDIOSTREAM_H__
 #define __AUDIOSTREAM_H__
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
+#else
+#include <mutex>
+#endif
 #include <list>
 #include <vector>
 
@@ -27,6 +31,7 @@ public:
 	static void ConvertSampleRate(const std::vector<short>& sourceData, unsigned int sourceSampleCount, unsigned int channelCount, std::vector<short>& targetData, unsigned int targetSampleCount);
 
 private:
+#ifdef _WIN32
 	// Constants
 	static const unsigned int EventIndexShutdown = 0;
 	static const unsigned int EventIndexPlayBuffer = 1;
@@ -41,6 +46,7 @@ private:
 	void AddPendingBuffers(HWAVEOUT deviceHandle);
 	bool AddPendingBuffer(HWAVEOUT deviceHandle, AudioBuffer* entry);
 	void ClearCompletedBuffers(HWAVEOUT deviceHandle);
+#endif
 
 private:
 	// Audio format settings
@@ -50,13 +56,19 @@ private:
 	unsigned int _maxPendingSamples;
 
 	// Worker thread event information
+#ifdef _WIN32
 	HANDLE _eventHandles[3];
 	HANDLE _startupCompleteEventHandle;
 	HANDLE _shutdownCompleteEventHandle;
+#endif
 	volatile bool _workerThreadRunning;
 
 	// Audio buffer data
+#ifdef _WIN32
 	CRITICAL_SECTION _waveMutex;
+#else
+	std::mutex _waveMutex;
+#endif
 	unsigned int _minPlayingSamples;
 	volatile unsigned int _currentPlayingSamples;
 	std::list<AudioBuffer*> _pendingBuffers;

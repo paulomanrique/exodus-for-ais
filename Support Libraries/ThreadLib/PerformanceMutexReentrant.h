@@ -1,17 +1,24 @@
 #ifndef __PERFORMANCEMUTEXREENTRANT_H__
 #define __PERFORMANCEMUTEXREENTRANT_H__
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
 #include "InterlockedTypes.h"
+#else
+#include <mutex>
+#endif
 
 struct PerformanceMutexReentrant
 {
 public:
 	inline PerformanceMutexReentrant()
+#ifdef _WIN32
 	:_threadIDMutex(0), _lockCount(0)
+#endif
 	{ }
 
 	inline void Lock()
 	{
+#ifdef _WIN32
 		// Generate an explicit read/write barrier. This is not a memory barrier! This is a
 		// compiler intrinsic to prevent instruction re-ordering. In this case, this
 		// barrier will ensure that even if this function is inlined by the compiler, any
@@ -77,10 +84,14 @@ public:
 		// This final write barrier ensures that the compiler doesn't re-order our acquire
 		// of the mutex after any following instructions.
 		_WriteBarrier();
+#else
+		_mutex.lock();
+#endif
 	}
 
 	inline void Unlock()
 	{
+#ifdef _WIN32
 		// Generate an explicit read/write barrier. This is not a memory barrier! This is a
 		// compiler intrinsic to prevent instruction re-ordering. In this case, this
 		// barrier will ensure that even if this function is inlined by the compiler, any
@@ -123,9 +134,13 @@ public:
 		// This final write barrier ensures that the compiler doesn't re-order our release
 		// of the mutex after any following instructions.
 		_WriteBarrier();
+#else
+		_mutex.unlock();
+#endif
 	}
 
 private:
+#ifdef _WIN32
 	static const InterlockedVar32 LockAcquireOrReleaseInProgress = (InterlockedVar32)-1;
 
 private:
@@ -134,6 +149,9 @@ private:
 	// functions require this alignment, otherwise the result is undefined.
 	__declspec(align(32)) volatile InterlockedVar32 _threadIDMutex;
 	unsigned int _lockCount;
+#else
+	std::recursive_mutex _mutex;
+#endif
 };
 
 #endif

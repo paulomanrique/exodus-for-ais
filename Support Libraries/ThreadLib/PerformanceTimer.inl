@@ -1,13 +1,19 @@
 //##DEBUG##
 #include <iostream>
 #include <iomanip>
+#ifndef _WIN32
+#include <chrono>
+#include <thread>
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 PerformanceTimer::PerformanceTimer()
 {
+#ifdef _WIN32
 	QueryPerformanceFrequency(&_counterFrequency);
+#endif
 	Reset();
 }
 
@@ -17,12 +23,17 @@ PerformanceTimer::PerformanceTimer()
 void PerformanceTimer::Reset()
 {
 	_executionTimeAhead = 0;
+#ifdef _WIN32
 	QueryPerformanceCounter(&_executionTimeStart);
+#else
+	_executionTimeStart = std::chrono::steady_clock::now();
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 void PerformanceTimer::Sync(double targetExecutionTime, bool enableSync, bool outputTimerDebug, double executeAheadTolerance)
 {
+#ifdef _WIN32
 	// Obtain the current time in ticks, making allowance for counter overflow if it
 	// occurs. Note that the official documentation doesn't give any assurance as to the
 	// point at which wrapping occurs, and the counter value itself is defined as signed,
@@ -102,4 +113,54 @@ void PerformanceTimer::Sync(double targetExecutionTime, bool enableSync, bool ou
 	// Save the end time for this synchronization point as the start time for the next
 	// synchronization point
 	_executionTimeStart = executionTimeEnd;
+#else
+	typedef std::chrono::steady_clock Clock;
+	const Clock::time_point executionTimeRealEnd = Clock::now();
+	Clock::time_point executionTimeEnd = executionTimeRealEnd;
+	const std::int64_t executionTimeInNanoseconds = static_cast<std::int64_t>(targetExecutionTime + 0.5);
+	const std::int64_t executeAheadToleranceInNanoseconds = static_cast<std::int64_t>(
+		static_cast<double>(executionTimeInNanoseconds) * executeAheadTolerance);
+	const std::int64_t targetExecutionSpanInNanoseconds =
+		executionTimeInNanoseconds - executeAheadToleranceInNanoseconds + _executionTimeAhead;
+
+	if (enableSync && (targetExecutionSpanInNanoseconds > 0))
+	{
+		const Clock::time_point targetTime = _executionTimeStart +
+			std::chrono::nanoseconds(targetExecutionSpanInNanoseconds);
+		const std::chrono::nanoseconds spinMargin(1000000);
+		const Clock::time_point sleepUntil = targetTime - spinMargin;
+		if (Clock::now() < sleepUntil)
+		{
+			std::this_thread::sleep_until(sleepUntil);
+		}
+		do
+		{
+			std::this_thread::yield();
+			executionTimeEnd = Clock::now();
+		}
+		while (executionTimeEnd < targetTime);
+
+		const std::int64_t actualExecutionSpan = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			executionTimeEnd - _executionTimeStart).count();
+		_executionTimeAhead = (actualExecutionSpan >= executionTimeInNanoseconds)?
+			0: executionTimeInNanoseconds - actualExecutionSpan;
+	}
+
+	if (outputTimerDebug)
+	{
+		const std::int64_t actualSpan = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			executionTimeEnd - _executionTimeStart).count();
+		const std::int64_t realSpan = std::chrono::duration_cast<std::chrono::nanoseconds>(
+			executionTimeRealEnd - _executionTimeStart).count();
+		std::wcout << std::setprecision(16) << targetExecutionTime << '\t'
+			<< executionTimeInNanoseconds << '\t' << actualSpan << '\t' << realSpan << '\t'
+			<< std::setprecision(4) << ((actualSpan != 0)?
+			(static_cast<double>(executionTimeInNanoseconds) / static_cast<double>(actualSpan)) * 100.0: 0.0) << '\t'
+			<< std::setprecision(4) << ((realSpan != 0)?
+			(static_cast<double>(executionTimeInNanoseconds) / static_cast<double>(realSpan)) * 100.0: 0.0) << '\t'
+			<< _executionTimeAhead << '\n';
+	}
+
+	_executionTimeStart = executionTimeEnd;
+#endif
 }

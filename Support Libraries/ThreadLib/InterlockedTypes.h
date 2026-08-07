@@ -1,5 +1,6 @@
 #ifndef __INTERLOCKEDTYPES_H__
 #define __INTERLOCKEDTYPES_H__
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
 
 // In VS2005, these intrinsics are defined within the WinNT.h file as well as intrin.h, so
@@ -79,5 +80,36 @@ inline long PerformanceInterlockedCompareExchangeRelease(InterlockedVar32 volati
 	return InterlockedCompareExchange(destination, exchange, comperand);
 #endif
 }
+#else
+#include <cstdint>
+
+typedef std::int32_t InterlockedVar32;
+
+inline unsigned char PerformanceInterlockedBitTestAndSet(InterlockedVar32 volatile* a, InterlockedVar32 b)
+{
+	const InterlockedVar32 mask = static_cast<InterlockedVar32>(1U << b);
+	return (__atomic_fetch_or(a, mask, __ATOMIC_ACQUIRE) & mask) != 0;
+}
+
+inline unsigned char PerformanceInterlockedBitTestAndReset(InterlockedVar32 volatile* a, InterlockedVar32 b)
+{
+	const InterlockedVar32 mask = static_cast<InterlockedVar32>(1U << b);
+	return (__atomic_fetch_and(a, static_cast<InterlockedVar32>(~mask), __ATOMIC_RELEASE) & mask) != 0;
+}
+
+inline InterlockedVar32 PerformanceInterlockedCompareExchangeAcquire(
+	InterlockedVar32 volatile* destination, InterlockedVar32 exchange, InterlockedVar32 comperand)
+{
+	__atomic_compare_exchange_n(destination, &comperand, exchange, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
+	return comperand;
+}
+
+inline InterlockedVar32 PerformanceInterlockedCompareExchangeRelease(
+	InterlockedVar32 volatile* destination, InterlockedVar32 exchange, InterlockedVar32 comperand)
+{
+	__atomic_compare_exchange_n(destination, &comperand, exchange, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);
+	return comperand;
+}
+#endif
 
 #endif

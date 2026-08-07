@@ -53,18 +53,24 @@ static void DeleteMDBusArbiter(IDevice* device)
 }
 
 #ifdef EX_DLLINTERFACE
+#ifdef _WIN32
+#define EX_EXPORT __declspec(dllexport)
+#else
+#define EX_EXPORT __attribute__((visibility("default")))
+#endif
 //----------------------------------------------------------------------------------------------------------------------
-extern "C" __declspec(dllexport) unsigned int GetInterfaceVersion()
+extern "C" EX_EXPORT unsigned int GetInterfaceVersion()
 {
 	return EXODUS_INTERFACEVERSION;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-extern "C" __declspec(dllexport) bool GetDeviceEntry(unsigned int entryNo, IDeviceInfo& entry)
+extern "C" EX_EXPORT bool GetDeviceEntry(unsigned int entryNo, IDeviceInfo& entry)
 {
 	// Retrieve any required information from the version info table for our plugin
 	std::wstring copyrightText;
 	std::wstring commentsText;
+#ifdef _WIN32
 	HMODULE moduleHandle = NULL;
 	BOOL getModuleHandleExReturn = GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)GetDeviceEntry, &moduleHandle);
 	if (getModuleHandleExReturn != 0)
@@ -73,6 +79,7 @@ extern "C" __declspec(dllexport) bool GetDeviceEntry(unsigned int entryNo, IDevi
 		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_LEGALCOPYRIGHT, copyrightText);
 		GetModuleVersionInfoString(modulePath, VERSIONINFOPROPERTY_COMMENTS, commentsText);
 	}
+#endif
 
 	switch (entryNo)
 	{
@@ -91,4 +98,5 @@ extern "C" __declspec(dllexport) bool GetDeviceEntry(unsigned int entryNo, IDevi
 	}
 	return false;
 }
+#undef EX_EXPORT
 #endif

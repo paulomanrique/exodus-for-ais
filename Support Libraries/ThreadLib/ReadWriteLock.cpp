@@ -4,7 +4,7 @@
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 ReadWriteLock::ReadWriteLock()
-:_writeLocked(false)
+:_writeLocked(false), _writeLockCount(0)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -13,10 +13,10 @@ ReadWriteLock::ReadWriteLock()
 void ReadWriteLock::ObtainReadLock()
 {
 	// Obtain the current thread ID
-	DWORD currentThreadID = GetCurrentThreadId();
+	std::thread::id currentThreadID = std::this_thread::get_id();
 
 	// Wait until no write lock is present or pending from another thread
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	while ((_writeLocked && (_writeLockThreadID != currentThreadID)) || !_writeLockPendingThreadIDs.empty())
 	{
 		_writeLockReleased.wait(lock);
@@ -30,10 +30,10 @@ void ReadWriteLock::ObtainReadLock()
 bool ReadWriteLock::TryObtainReadLock()
 {
 	// Obtain the current thread ID
-	DWORD currentThreadID = GetCurrentThreadId();
+	std::thread::id currentThreadID = std::this_thread::get_id();
 
 	// If a write lock is present or pending from another thread, return false.
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	if ((_writeLocked && (_writeLockThreadID != currentThreadID)) || !_writeLockPendingThreadIDs.empty())
 	{
 		return false;
@@ -48,10 +48,10 @@ bool ReadWriteLock::TryObtainReadLock()
 void ReadWriteLock::ReleaseReadLock()
 {
 	// Obtain the current thread ID
-	DWORD currentThreadID = GetCurrentThreadId();
+	std::thread::id currentThreadID = std::this_thread::get_id();
 
 	// Decrement the read lock count
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	int newReadLockCount = --_readLockCount[currentThreadID];
 
 	// If we've just released the last read lock for this thread, remove this thread from
@@ -74,11 +74,11 @@ void ReadWriteLock::ReleaseReadLock()
 void ReadWriteLock::ObtainWriteLock()
 {
 	// Obtain the current thread ID
-	DWORD currentThreadID = GetCurrentThreadId();
+	std::thread::id currentThreadID = std::this_thread::get_id();
 
 	// If the calling thread already has a write lock, increment the write lock count and
 	// abort any further processing.
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	if (_writeLocked && (_writeLockThreadID == currentThreadID))
 	{
 		++_writeLockCount;
@@ -113,11 +113,11 @@ void ReadWriteLock::ObtainWriteLock()
 bool ReadWriteLock::TryObtainWriteLock()
 {
 	// Obtain the current thread ID
-	DWORD currentThreadID = GetCurrentThreadId();
+	std::thread::id currentThreadID = std::this_thread::get_id();
 
 	// If the calling thread already has a write lock, increment the write lock count and
 	// abort any further processing.
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	if (_writeLocked && (_writeLockThreadID == currentThreadID))
 	{
 		++_writeLockCount;
@@ -138,19 +138,19 @@ bool ReadWriteLock::TryObtainWriteLock()
 }
 
 //----------------------------------------------------------------------------------------------------------------------
-bool ReadWriteLock::IsNewWriteLockAvailableForThread(DWORD threadID)
+bool ReadWriteLock::IsNewWriteLockAvailableForThread(std::thread::id threadID)
 {
-	// If no write lock is currently active, return true.
-	if (!_writeLocked)
+	// A write lock cannot be acquired while another thread owns it.
+	if (_writeLocked)
 	{
-		return true;
+		return false;
 	}
 
 	// If any read locks are currently owned by other threads that are not blocked waiting
 	// for a write lock, return false.
-	for (std::map<DWORD, unsigned int>::const_iterator i = _readLockCount.begin(); i != _readLockCount.end(); ++i)
+	for (std::map<std::thread::id, unsigned int>::const_iterator i = _readLockCount.begin(); i != _readLockCount.end(); ++i)
 	{
-		DWORD readLockThreadID = i->first;
+		std::thread::id readLockThreadID = i->first;
 		if ((readLockThreadID != threadID) && (_writeLockPendingThreadIDs.find(readLockThreadID) == _writeLockPendingThreadIDs.end()))
 		{
 			return false;
@@ -165,7 +165,7 @@ bool ReadWriteLock::IsNewWriteLockAvailableForThread(DWORD threadID)
 void ReadWriteLock::ReleaseWriteLock()
 {
 	// Decrement the write lock count
-	std::unique_lock<std::mutex> lock(_accessMutex);
+	std::unique_lock<std::shared_mutex> lock(_accessMutex);
 	--_writeLockCount;
 
 	// If the write lock count has reached zero, release the write lock.

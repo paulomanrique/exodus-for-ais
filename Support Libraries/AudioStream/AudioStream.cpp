@@ -1,9 +1,13 @@
 #include "AudioStream.h"
+#ifdef _WIN32
 #include <mmreg.h>
 #include <ks.h>
 #include <ksmedia.h>
 //##DEBUG##
 #include <iostream>
+#endif
+
+#ifdef _WIN32
 
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
@@ -563,6 +567,112 @@ void CALLBACK AudioStream::WaveOutCallback(HWAVEOUT hwo, UINT uMsg, DWORD_PTR dw
 		LeaveCriticalSection(&stream->_waveMutex);
 	}
 }
+
+#else
+
+//----------------------------------------------------------------------------------------------------------------------
+// Silent null backend
+//----------------------------------------------------------------------------------------------------------------------
+AudioStream::AudioStream()
+:_channelCount(0), _bitsPerSample(0), _samplesPerSec(0), _maxPendingSamples(0),
+ _workerThreadRunning(false), _minPlayingSamples(0), _currentPlayingSamples(0), _completedBufferSlots(0)
+{ }
+
+//----------------------------------------------------------------------------------------------------------------------
+AudioStream::~AudioStream()
+{
+	Close();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+bool AudioStream::Open(unsigned int channelCount, unsigned int bitsPerSample, unsigned int samplesPerSec,
+	unsigned int maxPendingSamples, unsigned int minPlayingSamples)
+{
+	Close();
+	if ((channelCount == 0) || (bitsPerSample == 0) || (samplesPerSec == 0))
+	{
+		return false;
+	}
+
+	std::lock_guard<std::mutex> lock(_waveMutex);
+	_channelCount = channelCount;
+	_bitsPerSample = bitsPerSample;
+	_samplesPerSec = samplesPerSec;
+	_maxPendingSamples = (maxPendingSamples != 0)? maxPendingSamples: samplesPerSec / 4;
+	_minPlayingSamples = (minPlayingSamples != 0)? minPlayingSamples: samplesPerSec / 20;
+	_currentPlayingSamples = 0;
+	_completedBufferSlots = 0;
+	_workerThreadRunning = true;
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void AudioStream::Close()
+{
+	std::lock_guard<std::mutex> lock(_waveMutex);
+	_workerThreadRunning = false;
+	for (std::list<AudioBuffer*>::iterator i = _pendingBuffers.begin(); i != _pendingBuffers.end(); ++i)
+	{
+		delete *i;
+	}
+	_pendingBuffers.clear();
+	for (std::list<AudioBuffer*>::iterator i = _playingBuffers.begin(); i != _playingBuffers.end(); ++i)
+	{
+		delete *i;
+	}
+	_playingBuffers.clear();
+	_currentPlayingSamples = 0;
+	_completedBufferSlots = 0;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+AudioStream::AudioBuffer* AudioStream::CreateAudioBuffer(unsigned int sampleCount, unsigned int channelCount)
+{
+	std::lock_guard<std::mutex> lock(_waveMutex);
+	if (!_workerThreadRunning || (sampleCount == 0) || (channelCount == 0))
+	{
+		return 0;
+	}
+
+	AudioBuffer* entry = new AudioBuffer(sampleCount * channelCount);
+	_pendingBuffers.push_back(entry);
+	return entry;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void AudioStream::DeleteAudioBuffer(AudioBuffer* buffer)
+{
+	std::lock_guard<std::mutex> lock(_waveMutex);
+	for (std::list<AudioBuffer*>::iterator i = _pendingBuffers.begin(); i != _pendingBuffers.end(); ++i)
+	{
+		if (*i == buffer)
+		{
+			_pendingBuffers.erase(i);
+			delete buffer;
+			return;
+		}
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void AudioStream::PlayBuffer(AudioBuffer* buffer)
+{
+	// Playback is deliberately silent on non-Windows platforms. Ownership still transfers
+	// to the stream, and the buffer is discarded immediately so producers never block or
+	// accumulate an artificial playback backlog.
+	std::lock_guard<std::mutex> lock(_waveMutex);
+	for (std::list<AudioBuffer*>::iterator i = _pendingBuffers.begin(); i != _pendingBuffers.end(); ++i)
+	{
+		if (*i == buffer)
+		{
+			_pendingBuffers.erase(i);
+			delete buffer;
+			return;
+		}
+	}
+}
+
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Sample rate conversion

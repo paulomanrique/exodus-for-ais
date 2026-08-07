@@ -1,5 +1,9 @@
 #include "File.h"
 #include <stdlib.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 namespace Stream {
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -25,6 +29,7 @@ File::SizeType File::Size() const
 	SizeType fileSize = 0;
 	if (_fileOpen)
 	{
+#ifdef _WIN32
 		LARGE_INTEGER fileSizeWindows;
 		BOOL getFileSizeExReturn = GetFileSizeEx(_fileHandle, &fileSizeWindows);
 		if (getFileSizeExReturn != 0)
@@ -43,6 +48,21 @@ File::SizeType File::Size() const
 				}
 			}
 		}
+#else
+		struct stat fileInfo = {};
+		if (fstat(_fileHandle, &fileInfo) == 0)
+		{
+			fileSize = static_cast<SizeType>(fileInfo.st_size);
+			if (_bufferInWriteMode)
+			{
+				const SizeType virtualFilePos = GetStreamPos();
+				if (virtualFilePos > fileSize)
+				{
+					fileSize = virtualFilePos;
+				}
+			}
+		}
+#endif
 	}
 	return fileSize;
 }
@@ -53,6 +73,7 @@ File::SizeType File::GetStreamPos() const
 	SizeType streamPos = 0;
 	if (_fileOpen)
 	{
+#ifdef _WIN32
 		LARGE_INTEGER dummyFilePointer;
 		dummyFilePointer.QuadPart = 0;
 		LARGE_INTEGER currentFilePointer;
@@ -72,6 +93,21 @@ File::SizeType File::GetStreamPos() const
 				streamPos -= (SizeType)_bytesRemainingInBuffer;
 			}
 		}
+#else
+		const off_t currentFilePointer = lseek(_fileHandle, 0, SEEK_CUR);
+		if (currentFilePointer != static_cast<off_t>(-1))
+		{
+			streamPos = static_cast<SizeType>(currentFilePointer);
+			if (_bufferInWriteMode)
+			{
+				streamPos += _bufferPosOffset;
+			}
+			else
+			{
+				streamPos -= _bytesRemainingInBuffer;
+			}
+		}
+#endif
 	}
 	return streamPos;
 }
@@ -85,9 +121,13 @@ void File::SetStreamPos(SizeType position)
 		EmptyDataBuffer();
 
 		// Set the new file seek position
+#ifdef _WIN32
 		LARGE_INTEGER filePointer;
 		filePointer.QuadPart = (LONGLONG)position;
 		SetFilePointerEx(_fileHandle, filePointer, NULL, FILE_BEGIN);
+#else
+		(void)lseek(_fileHandle, static_cast<off_t>(position), SEEK_SET);
+#endif
 	}
 }
 

@@ -1,3 +1,11 @@
+#ifndef _WIN32
+#include <cerrno>
+#include <cstdint>
+#include <fcntl.h>
+#include <string>
+#include <unistd.h>
+#endif
+
 namespace Stream {
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -24,22 +32,46 @@ enum class File::CreateMode
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 File::File()
-:_fileBuffer(0), _bufferSize(0), _fileOpen(false), _bufferInWriteMode(false)
+:_fileOpen(false), _fileHandle(
+#ifdef _WIN32
+	INVALID_HANDLE_VALUE
+#else
+	-1
+#endif
+), _fileBuffer(0), _bufferSize(0), _bufferInWriteMode(false)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
 File::File(TextEncoding textEncoding)
-:Stream(textEncoding), _fileBuffer(0), _bufferSize(0), _fileOpen(false), _bufferInWriteMode(false)
+:Stream(textEncoding), _fileOpen(false), _fileHandle(
+#ifdef _WIN32
+	INVALID_HANDLE_VALUE
+#else
+	-1
+#endif
+), _fileBuffer(0), _bufferSize(0), _bufferInWriteMode(false)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
 File::File(TextEncoding textEncoding, NewLineEncoding newLineEncoding)
-:Stream(textEncoding, newLineEncoding), _fileBuffer(0), _bufferSize(0), _fileOpen(false), _bufferInWriteMode(false)
+:Stream(textEncoding, newLineEncoding), _fileOpen(false), _fileHandle(
+#ifdef _WIN32
+	INVALID_HANDLE_VALUE
+#else
+	-1
+#endif
+), _fileBuffer(0), _bufferSize(0), _bufferInWriteMode(false)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
 File::File(TextEncoding textEncoding, NewLineEncoding newLineEncoding, ByteOrder byteOrder)
-:Stream(textEncoding, newLineEncoding, byteOrder), _fileBuffer(0), _bufferSize(0), _fileOpen(false), _bufferInWriteMode(false)
+:Stream(textEncoding, newLineEncoding, byteOrder), _fileOpen(false), _fileHandle(
+#ifdef _WIN32
+	INVALID_HANDLE_VALUE
+#else
+	-1
+#endif
+), _fileBuffer(0), _bufferSize(0), _bufferInWriteMode(false)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -53,7 +85,8 @@ bool File::Open(const std::wstring& filename, OpenMode openMode, CreateMode crea
 		Close();
 	}
 
-	// Build our parameters for CreateFile
+	// Build our parameters for the platform file-open operation.
+#ifdef _WIN32
 	DWORD shareMode;
 	DWORD desiredAccess;
 	DWORD creationDisposition;
@@ -105,6 +138,91 @@ bool File::Open(const std::wstring& filename, OpenMode openMode, CreateMode crea
 	{
 		return false;
 	}
+#else
+	int openFlags = 0;
+	switch (openMode)
+	{
+	case OpenMode::ReadOnly:
+		openFlags = O_RDONLY;
+		break;
+	case OpenMode::WriteOnly:
+		openFlags = O_WRONLY;
+		break;
+	case OpenMode::ReadAndWrite:
+		openFlags = O_RDWR;
+		break;
+	default:
+		return false;
+	}
+
+	switch (createMode)
+	{
+	case CreateMode::Open:
+		break;
+	case CreateMode::OpenAlways:
+		openFlags |= O_CREAT;
+		break;
+	case CreateMode::Create:
+		openFlags |= O_CREAT;
+		break;
+	case CreateMode::CreateNew:
+		openFlags |= O_CREAT | O_EXCL;
+		break;
+	case CreateMode::Overwrite:
+		break;
+	default:
+		return false;
+	}
+
+	std::string filenameUtf8;
+	for (std::wstring::const_iterator i = filename.begin(); i != filename.end(); ++i)
+	{
+		const std::uint32_t codePoint = static_cast<std::uint32_t>(*i);
+		if (codePoint <= 0x7f)
+		{
+			filenameUtf8.push_back(static_cast<char>(codePoint));
+		}
+		else if (codePoint <= 0x7ff)
+		{
+			filenameUtf8.push_back(static_cast<char>(0xc0 | (codePoint >> 6)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | (codePoint & 0x3f)));
+		}
+		else if ((codePoint <= 0xffff) && ((codePoint < 0xd800) || (codePoint > 0xdfff)))
+		{
+			filenameUtf8.push_back(static_cast<char>(0xe0 | (codePoint >> 12)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3f)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | (codePoint & 0x3f)));
+		}
+		else if (codePoint <= 0x10ffff)
+		{
+			filenameUtf8.push_back(static_cast<char>(0xf0 | (codePoint >> 18)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | ((codePoint >> 12) & 0x3f)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | ((codePoint >> 6) & 0x3f)));
+			filenameUtf8.push_back(static_cast<char>(0x80 | (codePoint & 0x3f)));
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	do
+	{
+		_fileHandle = open(filenameUtf8.c_str(), openFlags, 0666);
+	}
+	while ((_fileHandle < 0) && (errno == EINTR));
+	if (_fileHandle < 0)
+	{
+		return false;
+	}
+	if (((createMode == CreateMode::Create) || (createMode == CreateMode::Overwrite)) &&
+		(ftruncate(_fileHandle, 0) != 0))
+	{
+		(void)close(_fileHandle);
+		_fileHandle = -1;
+		return false;
+	}
+#endif
 
 	// Initialize the buffer for the file
 	if (_bufferSize != bufferSize)
@@ -132,7 +250,13 @@ void File::Close()
 
 		// Close the file
 		_fileOpen = false;
+#ifdef _WIN32
 		CloseHandle(_fileHandle);
+		_fileHandle = INVALID_HANDLE_VALUE;
+#else
+		(void)close(_fileHandle);
+		_fileHandle = -1;
+#endif
 	}
 }
 
@@ -204,9 +328,13 @@ bool File::ReadBinary(void* rawData, SizeType bytesToRead)
 				// another read operation to follow this one, which will be performed from
 				// the same file data location this attempted read operation was performed
 				// from.
+#ifdef _WIN32
 				LARGE_INTEGER relativeFilePointer;
 				relativeFilePointer.QuadPart = -((LONGLONG)bytesToReadFromBuffer);
 				SetFilePointerEx(_fileHandle, relativeFilePointer, NULL, FILE_CURRENT);
+#else
+				(void)lseek(_fileHandle, -static_cast<off_t>(bytesToReadFromBuffer), SEEK_CUR);
+#endif
 
 				// Since the read operation failed, set the result to false.
 				result = false;
@@ -286,6 +414,7 @@ bool File::ReadBinaryUnbuffered(void* rawData, SizeType bytesToRead)
 		return false;
 	}
 
+	#ifdef _WIN32
 	DWORD bytesToReadAsDWORD = (DWORD)bytesToRead;
 	DWORD bytesRead = 0;
 	BOOL readFileReturn = ReadFile(_fileHandle, rawData, bytesToReadAsDWORD, &bytesRead, NULL);
@@ -299,6 +428,34 @@ bool File::ReadBinaryUnbuffered(void* rawData, SizeType bytesToRead)
 	// Return true if the read was successful, and we read the same number of bytes that
 	// were requested.
 	return (readFileReturn != 0) && (bytesRead == bytesToRead);
+	#else
+	unsigned char* destination = static_cast<unsigned char*>(rawData);
+	SizeType bytesRead = 0;
+	while (bytesRead < bytesToRead)
+	{
+		const ssize_t result = read(_fileHandle, destination + bytesRead,
+			static_cast<size_t>(bytesToRead - bytesRead));
+		if (result > 0)
+		{
+			bytesRead += static_cast<SizeType>(result);
+			continue;
+		}
+		if ((result < 0) && (errno == EINTR))
+		{
+			continue;
+		}
+		break;
+	}
+	if (bytesRead != bytesToRead)
+	{
+		if (bytesRead > 0)
+		{
+			(void)lseek(_fileHandle, -static_cast<off_t>(bytesRead), SEEK_CUR);
+		}
+		return false;
+	}
+	return true;
+	#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -309,6 +466,7 @@ bool File::WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite)
 		return false;
 	}
 
+	#ifdef _WIN32
 	DWORD bytesToWriteAsDWORD = (DWORD)bytesToWrite;
 	DWORD bytesWritten = 0;
 	BOOL writeFileReturn = WriteFile(_fileHandle, rawData, bytesToWriteAsDWORD, &bytesWritten, NULL);
@@ -322,6 +480,34 @@ bool File::WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite)
 	// Return true if the write was successful, and we wrote the same number of bytes that
 	// were supplied.
 	return (writeFileReturn != 0) && (bytesWritten == bytesToWrite);
+	#else
+	const unsigned char* source = static_cast<const unsigned char*>(rawData);
+	SizeType bytesWritten = 0;
+	while (bytesWritten < bytesToWrite)
+	{
+		const ssize_t result = write(_fileHandle, source + bytesWritten,
+			static_cast<size_t>(bytesToWrite - bytesWritten));
+		if (result > 0)
+		{
+			bytesWritten += static_cast<SizeType>(result);
+			continue;
+		}
+		if ((result < 0) && (errno == EINTR))
+		{
+			continue;
+		}
+		break;
+	}
+	if (bytesWritten != bytesToWrite)
+	{
+		if (bytesWritten > 0)
+		{
+			(void)lseek(_fileHandle, -static_cast<off_t>(bytesWritten), SEEK_CUR);
+		}
+		return false;
+	}
+	return true;
+	#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -346,10 +532,14 @@ bool File::EmptyDataBuffer()
 		// that we're up to in the buffer.
 		if (_bytesRemainingInBuffer > 0)
 		{
+#ifdef _WIN32
 			LARGE_INTEGER relativeFilePointer;
 			relativeFilePointer.QuadPart = -((LONGLONG)_bytesRemainingInBuffer);
 			BOOL setFilePointerExReturn = SetFilePointerEx(_fileHandle, relativeFilePointer, NULL, FILE_CURRENT);
 			result &= (setFilePointerExReturn != 0);
+#else
+			result &= (lseek(_fileHandle, -static_cast<off_t>(_bytesRemainingInBuffer), SEEK_CUR) != static_cast<off_t>(-1));
+#endif
 		}
 	}
 
@@ -374,6 +564,7 @@ bool File::PrepareDataBufferForReads()
 		// Read a new page into the data buffer. If there are not enough bytes remaining in
 		// the file, the number returned in bytesRead will be less than the amount
 		// requested in bytesToRead.
+#ifdef _WIN32
 		DWORD bytesToRead = (DWORD)_bufferSize;
 		DWORD bytesRead = 0;
 		BOOL readFileReturn = ReadFile(_fileHandle, (void*)_fileBuffer, bytesToRead, &bytesRead, NULL);
@@ -391,6 +582,31 @@ bool File::PrepareDataBufferForReads()
 		// where there wasn't enough data remaining in the file to fill the buffer.
 		SizeType bytesEmptyInBuffer = (SizeType)(bytesToRead - bytesRead);
 		_bytesRemainingInBuffer = _bufferSize - bytesEmptyInBuffer;
+#else
+		SizeType bytesRead = 0;
+		while (bytesRead < _bufferSize)
+		{
+			const ssize_t readResult = read(_fileHandle, _fileBuffer + bytesRead,
+				static_cast<size_t>(_bufferSize - bytesRead));
+			if (readResult > 0)
+			{
+				bytesRead += static_cast<SizeType>(readResult);
+				continue;
+			}
+			if (readResult == 0)
+			{
+				break;
+			}
+			if (errno == EINTR)
+			{
+				continue;
+			}
+			_bufferPosOffset = 0;
+			_bytesRemainingInBuffer = 0;
+			return false;
+		}
+		_bytesRemainingInBuffer = bytesRead;
+#endif
 	}
 	else
 	{

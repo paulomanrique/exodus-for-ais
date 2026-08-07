@@ -1,8 +1,10 @@
 #include "Threading.h"
 #include "DataConversion/DataConversion.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
+#include <cstring>
 
 //----------------------------------------------------------------------------------------------------------------------
+#ifdef _WIN32
 // The following code comes from Microsoft. It uses a special custom exception which is
 // recognized by Visual Studio and some other debuggers to set the thread name in the
 // debugger. See the following MSDN article for further information:
@@ -42,6 +44,20 @@ static void SetThreadName(DWORD dwThreadID, char* threadName)
 #ifdef __clang__
 #pragma clang diagnostic pop
 #endif
+#else
+#include <pthread.h>
+// The debugger-exception trick above is Windows-specific. Elsewhere the thread name is a real
+// kernel-level attribute, which debuggers, top and ps all read directly.
+static void SetThreadName(const char* threadName)
+{
+	// Note the hard limit: pthread_setname_np fails outright if the name exceeds 15 characters
+	// plus the terminator, so it has to be truncated rather than passed through.
+	char truncatedName[16];
+	std::strncpy(truncatedName, threadName, sizeof(truncatedName) - 1);
+	truncatedName[sizeof(truncatedName) - 1] = '\0';
+	pthread_setname_np(pthread_self(), truncatedName);
+}
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Threading functions
@@ -51,6 +67,10 @@ void SetCallingThreadName(const std::wstring& threadName)
 	std::string threadNameConverted = UTF16ToUTF8(threadName);
 	if (!threadNameConverted.empty())
 	{
+#ifdef _WIN32
 		SetThreadName((DWORD)-1, &threadNameConverted[0]);
+#else
+		SetThreadName(threadNameConverted.c_str());
+#endif
 	}
 }

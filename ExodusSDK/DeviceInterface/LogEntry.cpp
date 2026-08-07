@@ -1,6 +1,37 @@
 #include "LogEntry.h"
 #include "WindowsSupport/WindowsSupport.pkg"
 
+#ifndef _WIN32
+#include <chrono>
+#include <ctime>
+namespace
+{
+	// A minimal stand-in for the Win32 SYSTEMTIME/GetLocalTime pair, carrying only the fields
+	// the constructors below actually read. This keeps those constructors byte-identical
+	// across platforms rather than forking each of them.
+	struct SYSTEMTIME
+	{
+		int wHour;
+		int wMinute;
+		int wSecond;
+		int wMilliseconds;
+	};
+
+	void GetLocalTime(SYSTEMTIME* systemTime)
+	{
+		std::chrono::system_clock::time_point now = std::chrono::system_clock::now();
+		std::time_t nowAsTimeT = std::chrono::system_clock::to_time_t(now);
+		std::tm localTime;
+		localtime_r(&nowAsTimeT, &localTime);
+		std::chrono::milliseconds milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+		systemTime->wHour = localTime.tm_hour;
+		systemTime->wMinute = localTime.tm_min;
+		systemTime->wSecond = localTime.tm_sec;
+		systemTime->wMilliseconds = (int)milliseconds.count();
+	}
+}
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------

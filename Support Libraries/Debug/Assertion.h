@@ -19,13 +19,17 @@ inline void Assert(bool expression, unsigned int line, const wchar_t* file, cons
 
 // Assert macros
 #define ASSERTFAILUREEXCEPTIONCODE 0xDEADC0DE
-#define MAKESTRINGWIDE(string) L ## string
+// Note that widening a macro argument needs two levels of indirection, so that the argument
+// is expanded before the L is pasted onto it. A single-level macro would turn __FILE__ into
+// the literal L"__FILE__". This replaces MSVC's _CRT_WIDE, which is not available elsewhere.
+#define MAKESTRINGWIDE_INTERNAL(string) L ## string
+#define MAKESTRINGWIDE(string) MAKESTRINGWIDE_INTERNAL(string)
 #ifdef  NDEBUG
 #define DebugAssert(expr)
-#define ReleaseAssert(expr)	Assert(expr, __LINE__, _CRT_WIDE(__FILE__), _CRT_WIDE(#expr))
+#define ReleaseAssert(expr)	Assert(expr, __LINE__, MAKESTRINGWIDE(__FILE__), MAKESTRINGWIDE(#expr))
 #else
-#define DebugAssert(expr)	Assert(expr, __LINE__, _CRT_WIDE(__FILE__), _CRT_WIDE(#expr))
-#define ReleaseAssert(expr)	Assert(expr, __LINE__, _CRT_WIDE(__FILE__), _CRT_WIDE(#expr))
+#define DebugAssert(expr)	Assert(expr, __LINE__, MAKESTRINGWIDE(__FILE__), MAKESTRINGWIDE(#expr))
+#define ReleaseAssert(expr)	Assert(expr, __LINE__, MAKESTRINGWIDE(__FILE__), MAKESTRINGWIDE(#expr))
 #endif
 
 #include "Assertion.inl"

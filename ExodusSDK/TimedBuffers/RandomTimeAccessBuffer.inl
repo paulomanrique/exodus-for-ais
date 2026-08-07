@@ -167,16 +167,16 @@ void RandomTimeAccessBuffer<DataType, TimesliceType>::Write(unsigned int address
 template<class DataType, class TimesliceType>
 DataType RandomTimeAccessBuffer<DataType, TimesliceType>::Read(unsigned int address, const TimedBufferAccessTarget<DataType, TimesliceType>* accessTarget) const
 {
-	switch (accessTarget.target)
+	switch (accessTarget->target)
 	{
-	case accessTarget.TARGET_COMMITTED:
+	case accessTarget->TARGET_COMMITTED:
 		return ReadCommitted(address);
-	case accessTarget.TARGET_COMMITTED_TIME:
-		return ReadCommitted(address, accessTarget.time);
-	case accessTarget.TARGET_LATEST:
+	case accessTarget->TARGET_COMMITTED_TIME:
+		return ReadCommitted(address, accessTarget->time);
+	case accessTarget->TARGET_LATEST:
 		return ReadLatest(address);
-	case accessTarget.TARGET_TIME:
-		return Read(address, accessTarget.time);
+	case accessTarget->TARGET_TIME:
+		return Read(address, accessTarget->time);
 	}
 	DebugAssert(false);
 	return DataType(_defaultValue);
@@ -186,16 +186,16 @@ DataType RandomTimeAccessBuffer<DataType, TimesliceType>::Read(unsigned int addr
 template<class DataType, class TimesliceType>
 void RandomTimeAccessBuffer<DataType, TimesliceType>::Write(unsigned int address, const DataType& data, const TimedBufferAccessTarget<DataType, TimesliceType>* accessTarget)
 {
-	switch (accessTarget.target)
+	switch (accessTarget->target)
 	{
-	case accessTarget.TARGET_COMMITTED:
+	case accessTarget->TARGET_COMMITTED:
 		WriteCommitted(address, data);
 		return;
-	case accessTarget.TARGET_LATEST:
+	case accessTarget->TARGET_LATEST:
 		WriteLatest(address, data);
 		return;
-	case accessTarget.TARGET_TIME:
-		Write(address, accessTarget.time, data);
+	case accessTarget->TARGET_TIME:
+		Write(address, accessTarget->time, data);
 		return;
 	}
 	DebugAssert(false);

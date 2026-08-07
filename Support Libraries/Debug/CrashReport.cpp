@@ -1,3 +1,6 @@
+// Minidump crash reporting is Win32-only (DbgHelp). It has no consumer in the headless
+// build, so the whole translation unit is empty elsewhere rather than stubbed.
+#ifdef _WIN32
 #include "CrashReport.h"
 #include "WindowsSupport/WindowsSupport.pkg"
 #include "Stream/Stream.pkg"
@@ -224,3 +227,4 @@ bool RegisterMinidumpExceptionHandler(const std::wstring& minidumpName, const st
 
 	return true;
 }
+#endif

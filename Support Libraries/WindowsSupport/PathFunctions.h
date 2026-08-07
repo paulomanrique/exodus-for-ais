@@ -23,10 +23,8 @@ std::wstring BuildPathFromComponents(const std::vector<std::wstring>& pathCompon
 bool PathStartsWithBasePath(const std::wstring& basePath, const std::wstring& path);
 std::wstring PathRemoveBasePath(const std::wstring& basePath, const std::wstring& path);
 bool PathBuildRelativePathToTarget(const std::wstring& sourcePath, const std::wstring& targetPath, bool targetIsFile, std::wstring& relativePath);
-#ifdef _WIN32
 std::wstring PathGetCurrentWorkingDirectory();
 void PathSetCurrentWorkingDirectory(const std::wstring& path);
-#endif
 
 // File and directory handling functions
 struct FileSelectionType
@@ -41,6 +39,12 @@ bool SelectExistingFile(HWND parentWindow, const std::list<FileSelectionType>& s
 bool SelectExistingDirectory(HWND parentWindow, const std::wstring& initialDirectory, std::wstring& selectedDirectoryPath);
 bool SelectNewFile(HWND parentWindow, const std::wstring& selectionTypeString, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
 bool SelectNewFile(HWND parentWindow, const std::list<FileSelectionType>& selectionTypes, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
+bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectories);
+#else
+// The file and folder selection functions above are interactive Windows shell dialogs, and
+// have no equivalent on a non-Windows target, so they are not declared here. Directory
+// creation is not interactive however, and is required in order to materialize the
+// configured working directories, so a POSIX implementation is provided.
 bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectories);
 #endif
 

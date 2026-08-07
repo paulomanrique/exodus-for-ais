@@ -3,9 +3,31 @@
 #include "WindowFunctions.h"
 #include <CommCtrl.h>
 #include <ShlObj.h>
+#else
+#include "DataConversion/DataConversion.pkg"
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <cerrno>
+#include <vector>
 #endif
 #include <sstream>
 #include <locale>
+
+//----------------------------------------------------------------------------------------------------------------------
+// Path separator constants
+//----------------------------------------------------------------------------------------------------------------------
+// Windows accepts either slash as a path element separator, and canonically writes paths
+// with a backslash. POSIX only recognizes the forward slash as a separator, and a
+// backslash is a perfectly legal character inside a file name, so it must never be treated
+// as a separator on a non-Windows target.
+#ifdef _WIN32
+static const wchar_t* const PathSeparators = L"\\/";
+static const wchar_t PathPreferredSeparator = L'\\';
+#else
+static const wchar_t* const PathSeparators = L"/";
+static const wchar_t PathPreferredSeparator = L'/';
+#endif
 
 #ifdef _WIN32
 //----------------------------------------------------------------------------------------------------------------------
@@ -14,6 +36,11 @@
 static std::wstring BuildCommonFileDialogTypeFilterString(const std::list<FileSelectionType>& typeFilters);
 static int CALLBACK SetSHBrowseForFolderInitialDir(HWND hwnd, UINT umsg, LPARAM lparam, LPARAM lpData);
 static bool CreateDirectoryInternal(const std::wstring& path);
+#else
+//----------------------------------------------------------------------------------------------------------------------
+// Forward declarations
+//----------------------------------------------------------------------------------------------------------------------
+static bool CreateDirectoryInternal(const std::wstring& path);
 #endif
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -21,7 +48,7 @@ static bool CreateDirectoryInternal(const std::wstring& path);
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring PathGetFileName(const std::wstring& path)
 {
-	const std::wstring pathSeparators = L"\\/";
+	const std::wstring pathSeparators = PathSeparators;
 	std::wstring::size_type lastPathSeparatorPos = path.find_last_of(pathSeparators);
 	std::wstring fileName = path;
 	if (lastPathSeparatorPos != std::wstring::npos)
@@ -34,7 +61,7 @@ std::wstring PathGetFileName(const std::wstring& path)
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring PathGetFileExtension(const std::wstring& path)
 {
-	const std::wstring pathSeparators = L"\\/";
+	const std::wstring pathSeparators = PathSeparators;
 	const std::wstring extensionSeparators = L".";
 	std::wstring::size_type lastPathSeparatorPos = path.find_last_of(pathSeparators);
 	std::wstring::size_type lastExtensionSeparatorPos = path.find_last_of(extensionSeparators);
@@ -49,7 +76,7 @@ std::wstring PathGetFileExtension(const std::wstring& path)
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring PathGetDirectory(const std::wstring& path)
 {
-	const std::wstring directorySeparators = L"\\/";
+	const std::wstring directorySeparators = PathSeparators;
 	std::wstring::size_type lastDirectorySeparatorPos = path.find_last_of(directorySeparators);
 	std::wstring fileDirectory = L"";
 	if (lastDirectorySeparatorPos != std::wstring::npos)
@@ -62,6 +89,9 @@ std::wstring PathGetDirectory(const std::wstring& path)
 //----------------------------------------------------------------------------------------------------------------------
 bool PathIsRelativePath(const std::wstring& path)
 {
+#ifdef _WIN32
+	// A Windows path is absolute if it names a volume, either through a UNC prefix or a
+	// drive letter.
 	bool absolutePath = false;
 	if (path.size() >= 2)
 	{
@@ -69,6 +99,13 @@ bool PathIsRelativePath(const std::wstring& path)
 		absolutePath |= (path[1] == L':');
 	}
 	return !absolutePath;
+#else
+	// There are no volumes on a POSIX system. A path is absolute if, and only if, it
+	// begins at the root directory. Note in particular that a leading "//" is not a UNC
+	// prefix here, it is simply the root directory, and that a leading drive letter is an
+	// ordinary relative path element which happens to contain a colon.
+	return path.empty() || (path[0] != L'/');
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -82,9 +119,9 @@ std::wstring PathCombinePaths(const std::wstring& pathHead, const std::wstring& 
 	if (!pathHead.empty())
 	{
 		wchar_t lastCharInHead = *pathHead.rbegin();
-		if ((lastCharInHead != L'\\') && (lastCharInHead != L'/'))
+		if (std::wstring(PathSeparators).find(lastCharInHead) == std::wstring::npos)
 		{
-			combinedPath += L'\\';
+			combinedPath += PathPreferredSeparator;
 		}
 	}
 	combinedPath += pathTail;
@@ -101,6 +138,7 @@ bool PathStartsWithBasePath(const std::wstring& basePath, const std::wstring& pa
 		return false;
 	}
 
+#ifdef _WIN32
 	// If the target path doesn't begin with the base path, return false. Note that a case
 	// insensitive string comparison is used, as paths are case insensitive on Windows.
 	std::wstring::size_type stringSearchPos = 0;
@@ -113,6 +151,16 @@ bool PathStartsWithBasePath(const std::wstring& basePath, const std::wstring& pa
 		}
 		++stringSearchPos;
 	}
+#else
+	// Paths are case sensitive on a POSIX system, so an exact comparison is used here.
+	// Folding case would make unrelated paths compare equal, which would in turn cause
+	// PathRemoveBasePath and PathBuildRelativePathToTarget to build paths which point at
+	// the wrong file.
+	if (path.compare(0, basePath.length(), basePath) != 0)
+	{
+		return false;
+	}
+#endif
 
 	// Since the target path begins with the specified base path, return true.
 	return true;
@@ -129,7 +177,7 @@ std::wstring PathRemoveBasePath(const std::wstring& basePath, const std::wstring
 	}
 
 	// Calculate the number of characters to remove from the specified path
-	const std::wstring directorySeparators = L"\\/";
+	const std::wstring directorySeparators = PathSeparators;
 	std::wstring::size_type charCountToRemove = basePath.size();
 	std::wstring::size_type firstNonSeparatorPosAfterBasePath = path.find_first_not_of(directorySeparators, charCountToRemove);
 	if (firstNonSeparatorPosAfterBasePath != std::wstring::npos)
@@ -147,21 +195,42 @@ std::wstring PathRemoveBasePath(const std::wstring& basePath, const std::wstring
 //----------------------------------------------------------------------------------------------------------------------
 std::vector<std::wstring> SplitPathIntoComponents(const std::wstring& path)
 {
-	const std::wstring directorySeparators = L"\\/";
+	const std::wstring directorySeparators = PathSeparators;
 	std::vector<std::wstring> pathElements;
 	std::wstring::size_type currentPos = 0;
+
+#ifndef _WIN32
+	// On a POSIX system, an absolute path begins at the root directory. The root is
+	// emitted as the first path element, in the same way a drive or UNC prefix forms the
+	// first path element on Windows. Without this, splitting an absolute path and building
+	// it back up again with BuildPathFromComponents would silently turn it into a relative
+	// path, and PathBuildRelativePathToTarget would not be able to see that two absolute
+	// paths share a common base.
+	if (!path.empty() && (path[0] == L'/'))
+	{
+		pathElements.push_back(L"/");
+		currentPos = path.find_first_not_of(directorySeparators, 0);
+		if (currentPos == std::wstring::npos)
+		{
+			return pathElements;
+		}
+	}
+#endif
+
 	while (currentPos != std::wstring::npos)
 	{
+		std::wstring::size_type searchPos = currentPos;
+#ifdef _WIN32
 		// If this appears to be a UNC path, and we're looking at the first path element,
 		// adjust the search position to combine the UNC path prefix, host, and volume name
-		// together into a single path element.
+		// together into a single path element. Note that UNC paths are a Windows concept.
+		// A leading double slash on a POSIX system simply refers to the root directory.
 		//##FIX## A UNC path or normal path is only valid if a trailing backslash appears
 		// after the target volume specifier. We should therefore return the trailing
 		// backslash here, otherwise this component isn't really referencing a directory at
 		// all.
 		//##FIX## The above functions that retrieve file and directory components don't
 		// take the path prefix into account, and may return bad information.
-		std::wstring::size_type searchPos = currentPos;
 		if ((searchPos == 0) && (PathStartsWithBasePath(L"\\\\", path) || PathStartsWithBasePath(L"//", path)))
 		{
 			std::wstring::size_type hostNameSeparatorPos = path.find_first_of(directorySeparators, currentPos + 2);
@@ -171,6 +240,7 @@ std::vector<std::wstring> SplitPathIntoComponents(const std::wstring& path)
 				searchPos = volumeNameSeparatorPos;
 			}
 		}
+#endif
 
 		// Extract the next path element
 		std::wstring::size_type separatorPos = path.find_first_of(directorySeparators, searchPos);
@@ -331,6 +401,35 @@ void PathSetCurrentWorkingDirectory(const std::wstring& path)
 		// Flag that the current directory was set successfully
 		done = true;
 	}
+}
+#else
+//----------------------------------------------------------------------------------------------------------------------
+std::wstring PathGetCurrentWorkingDirectory()
+{
+	// Attempt to obtain the current working directory, growing the buffer until the path
+	// fits or the failure is something other than the buffer being too small.
+	std::vector<char> pathBuffer(256);
+	while (getcwd(pathBuffer.data(), pathBuffer.size()) == 0)
+	{
+		if (errno != ERANGE)
+		{
+			return std::wstring();
+		}
+		pathBuffer.resize(pathBuffer.size() * 2);
+	}
+
+	// Return the retrieved directory to the caller. Paths are byte strings on a POSIX
+	// system, and are assumed here to be UTF-8 encoded.
+	return UTF8ToUTF16(std::string(pathBuffer.data()));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void PathSetCurrentWorkingDirectory(const std::wstring& path)
+{
+	// Attempt to set the current working directory. Note that unlike the Windows
+	// implementation there is no retry here, since chdir has no transient failure modes
+	// which a retry would resolve.
+	chdir(UTF16ToUTF8(path).c_str());
 }
 #endif
 
@@ -779,6 +878,41 @@ bool CreateDirectoryInternal(const std::wstring& path)
 
 	return true;
 }
+#else
+//----------------------------------------------------------------------------------------------------------------------
+bool CreateDirectoryInternal(const std::wstring& path)
+{
+	// Obtain information on the element referenced by the target path
+	std::string pathUTF8 = UTF16ToUTF8(path);
+	struct stat pathInfo;
+	if (stat(pathUTF8.c_str(), &pathInfo) != 0)
+	{
+		// If the target path couldn't be examined for a reason other than it not existing,
+		// return false, otherwise attempt to create the target folder. Note that the mode
+		// requested here is filtered by the process umask in the usual way.
+		if (errno != ENOENT)
+		{
+			return false;
+		}
+		if (mkdir(pathUTF8.c_str(), 0777) != 0)
+		{
+			// Tolerate the folder having been created by something else in between the two
+			// calls above, but treat any other failure as an error.
+			return (errno == EEXIST);
+		}
+	}
+	else
+	{
+		// If this path element references a file rather than a folder, return false.
+		if (!S_ISDIR(pathInfo.st_mode))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectories)
@@ -811,4 +945,3 @@ bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectorie
 
 	return true;
 }
-#endif

@@ -340,8 +340,37 @@ set(EXODUS_CORE_LIBRARIES
     System
 )
 
-file(WRITE "${EXODUS_GENERATED_DIR}/exodus_probe.cpp"
-    "int main() { return 0; }\n")
-add_executable(exodus-probe "${EXODUS_GENERATED_DIR}/exodus_probe.cpp")
+# Headless host and probe executable.
+#
+# host/ implements IGUIExtensionInterface and IViewManager, which is the role
+# Exodus/ExodusInterface.cpp plays in the Windows build. That file is 4000 lines of Win32
+# and is excluded here; only the two platform independent helpers below are reused from
+# that directory.
+add_executable(exodus-probe
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/ExodusProbe.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHost.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHostConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessViewManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticDeviceRegistry.cpp"
+    # The concrete IDeviceInfo passed across the device registration interface. It contains
+    # no platform specific code, so it is reused rather than duplicated under host/.
+    "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/DeviceInfo.cpp"
+    # The path handling half of WindowsSupport, which the system and device libraries call
+    # into. It is compiled directly into the executable rather than being added as another
+    # static library, so that static archive ordering cannot leave those references
+    # unresolved.
+    "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/WindowsSupport/PathFunctions.cpp"
+    # The audio output backend the YM2612 and SN76489 render threads call into. Its POSIX
+    # implementation is a no-op sink, which is what a headless analysis build wants, but the
+    # symbols still have to exist. Compiled into the executable for the same reason as the
+    # path functions above.
+    "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/AudioStream/AudioStream.cpp"
+)
+target_include_directories(exodus-probe
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/host"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Exodus"
+        "${CMAKE_CURRENT_SOURCE_DIR}/System"
+)
 target_link_libraries(exodus-probe PRIVATE ${EXODUS_CORE_LIBRARIES})
 

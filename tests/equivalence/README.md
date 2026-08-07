@@ -78,9 +78,30 @@ tool prints the first differing record with the matching records that preceded i
 and stops — once the two runs are at different points in the program, later
 differences are consequences rather than causes.
 
+## Capturing on Linux
+
+`exodus-probe` produces dumps in this format directly:
+
+```sh
+exodus-probe --frames 2 --no-mkdir \
+  --trace-dump linux.trace \
+  --trace-device "Main 68000" \
+  "Data/Modules/Sega Mega Drive 1600.xml"
+```
+
+Omit `--trace-device` to trace the first processor found. Note that the name
+wanted is the **instance** name from the module definition (`Main 68000`), not
+the device class name (`M68000`).
+
 ## Status
 
-The comparison half is complete and testable on its own. The producer side needs a
-trace-dump entry point on `exodus-probe`, which lands with the headless host.
-Until a Windows reference dump exists, this gate is **not yet satisfied**, and no
-claim about emulation correctness on Linux should be made.
+**The Linux side is complete and self-verifying.** Two independent runs of the
+same module produce byte-identical 18,941-record traces, and deliberately
+corrupting one record is caught with the correct divergence point and a non-zero
+exit.
+
+**The gate itself is NOT satisfied.** What exists so far proves the Linux build is
+deterministic against *itself*, which is necessary but says nothing about whether
+it matches Windows. That needs a reference dump captured from a Windows build on
+the same module for the same number of frames. Until then, no claim about
+emulation correctness on Linux should be made.

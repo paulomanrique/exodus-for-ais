@@ -7,6 +7,7 @@
 #include "IExecutionSuspendManager.h"
 #include <vector>
 #include <mutex>
+#include <thread>
 
 class ExecutionManager : public IExecutionSuspendManager
 {

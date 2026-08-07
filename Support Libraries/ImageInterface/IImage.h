@@ -2,6 +2,7 @@
 #define __IIMAGE_H__
 #include "StreamInterface/StreamInterface.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
+#include "BitmapTypes.h"
 
 //##TODO## Separate file loading routines to a separate library, so that an Image object
 // can be created and worked with in code without requiring all third party image libraries

@@ -52,3 +52,5 @@ Third/
 
 # Miscellaneous files to ignore
 Exodus/Resources/Unused/
+.claude/
+build/

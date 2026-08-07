@@ -1,3 +1,8 @@
+// ViewPresenterBase depends on IUIManager, which is defined in terms of the Windows API,
+// and is only used by extension libraries and the Exodus host application, neither of
+// which are built for non-Windows targets. This translation unit is empty when building
+// for any other platform.
+#ifdef _WIN32
 #include "ViewPresenterBase.h"
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -241,3 +246,4 @@ bool ViewPresenterBase::SaveViewState(IHierarchicalStorageNode& viewState) const
 	// Save the state for the view
 	return _view->SaveViewState(viewState.CreateChild(L"ViewState"));
 }
+#endif

@@ -35,7 +35,12 @@
 
 // Include any header files which are part of the public interface for this library here
 #ifndef PACKAGE_LINK_LIBS_ONLY
+// WindowFunctions.h is a pure Windows API wrapper, and is only available on Windows
+// builds. PathFunctions.h is included on all platforms, but only exposes its platform
+// independent subset when building for a non-Windows target.
+#ifdef _WIN32
 #include "WindowFunctions.h"
+#endif
 #include "PathFunctions.h"
 #endif
 
@@ -44,6 +49,7 @@
 // List any static library dependencies here in the following form:
 //#pragma comment(lib, "<libname>")
 // Where <libname> is the name of the target library, without its extension.
+#ifdef _WIN32
 #pragma comment(lib, "Comdlg32")
 #pragma comment(lib, "User32")
 #pragma comment(lib, "Gdi32")
@@ -55,6 +61,7 @@
 #pragma comment(lib, "shell32")
 #pragma comment(lib, "Version")
 #pragma comment(lib, "UxTheme")
+#endif
 #endif
 
 #endif

@@ -3,7 +3,12 @@
 #include <string>
 #include <vector>
 #include <list>
+// The path string manipulation functions below are platform independent. Only the file and
+// directory selection functions further down require the Windows API, so the include of
+// WindowFunctions.h, which drags in windows.h, is limited to Windows builds.
+#ifdef _WIN32
 #include "WindowFunctions.h"
+#endif
 
 // Path handling functions
 //##TODO## Fix the PathGetDirectory and PathGetFileName functions to handle prefixes
@@ -18,8 +23,10 @@ std::wstring BuildPathFromComponents(const std::vector<std::wstring>& pathCompon
 bool PathStartsWithBasePath(const std::wstring& basePath, const std::wstring& path);
 std::wstring PathRemoveBasePath(const std::wstring& basePath, const std::wstring& path);
 bool PathBuildRelativePathToTarget(const std::wstring& sourcePath, const std::wstring& targetPath, bool targetIsFile, std::wstring& relativePath);
+#ifdef _WIN32
 std::wstring PathGetCurrentWorkingDirectory();
 void PathSetCurrentWorkingDirectory(const std::wstring& path);
+#endif
 
 // File and directory handling functions
 struct FileSelectionType
@@ -28,11 +35,13 @@ struct FileSelectionType
 	std::list<std::wstring> extensionFilters;
 };
 std::list<FileSelectionType> ParseSelectionTypeString(const std::wstring& selectionTypeString);
+#ifdef _WIN32
 bool SelectExistingFile(HWND parentWindow, const std::wstring& selectionTypeString, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
 bool SelectExistingFile(HWND parentWindow, const std::list<FileSelectionType>& selectionTypes, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
 bool SelectExistingDirectory(HWND parentWindow, const std::wstring& initialDirectory, std::wstring& selectedDirectoryPath);
 bool SelectNewFile(HWND parentWindow, const std::wstring& selectionTypeString, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
 bool SelectNewFile(HWND parentWindow, const std::list<FileSelectionType>& selectionTypes, const std::wstring& defaultExtension, const std::wstring& initialFilePath, const std::wstring& initialDirectory, std::wstring& selectedFilePath);
 bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectories);
+#endif
 
 #endif

@@ -1,16 +1,20 @@
 #include "PathFunctions.h"
+#ifdef _WIN32
 #include "WindowFunctions.h"
 #include <CommCtrl.h>
 #include <ShlObj.h>
+#endif
 #include <sstream>
 #include <locale>
 
+#ifdef _WIN32
 //----------------------------------------------------------------------------------------------------------------------
 // Forward declarations
 //----------------------------------------------------------------------------------------------------------------------
 static std::wstring BuildCommonFileDialogTypeFilterString(const std::list<FileSelectionType>& typeFilters);
 static int CALLBACK SetSHBrowseForFolderInitialDir(HWND hwnd, UINT umsg, LPARAM lparam, LPARAM lpData);
 static bool CreateDirectoryInternal(const std::wstring& path);
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Path handling functions
@@ -255,6 +259,7 @@ bool PathBuildRelativePathToTarget(const std::wstring& sourcePath, const std::ws
 	return true;
 }
 
+#ifdef _WIN32
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring PathGetCurrentWorkingDirectory()
 {
@@ -327,6 +332,7 @@ void PathSetCurrentWorkingDirectory(const std::wstring& path)
 		done = true;
 	}
 }
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // File and directory handling functions
@@ -393,6 +399,7 @@ std::list<FileSelectionType> ParseSelectionTypeString(const std::wstring& select
 	return selectionTypes;
 }
 
+#ifdef _WIN32
 //----------------------------------------------------------------------------------------------------------------------
 std::wstring BuildCommonFileDialogTypeFilterString(const std::list<FileSelectionType>& typeFilters)
 {
@@ -804,3 +811,4 @@ bool CreateDirectory(const std::wstring& path, bool createIntermediateDirectorie
 
 	return true;
 }
+#endif

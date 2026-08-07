@@ -1,3 +1,7 @@
+// ViewBase is implemented directly against the Windows API, and is only used by extension
+// libraries and the Exodus host application, neither of which are built for non-Windows
+// targets. This translation unit is empty when building for any other platform.
+#ifdef _WIN32
 #include "ViewBase.h"
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -574,3 +578,4 @@ LRESULT CALLBACK ViewBase::WndProcWindowInternal(HWND hwnd, UINT msg, WPARAM wpa
 	}
 	return DefWindowProc(hwnd, msg, wparam, lparam);
 }
+#endif

@@ -57,8 +57,15 @@
 #include "IViewPresenter.h"
 #include "IViewManager.h"
 #include "IViewStateChangeNotifier.h"
+// The view base classes below, and the IUIManager interface they pull in, are built
+// directly on top of the Windows API, exposing types such as HWND and WNDPROC in their
+// public signatures. They're only used by extension libraries and the Exodus host
+// application, neither of which are built for non-Windows targets, so they're excluded
+// there to keep windows.h out of the include graph of the emulation core.
+#ifdef _WIN32
 #include "ViewBase.h"
 #include "ViewPresenterBase.h"
+#endif
 #endif
 
 // Automatically link static library dependencies

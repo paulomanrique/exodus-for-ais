@@ -33,14 +33,21 @@ bool HierarchicalStorageTree::SaveTree(Stream::IStream& target)
 //----------------------------------------------------------------------------------------------------------------------
 bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
 {
-	// Load the contents of the source stream into a buffer of unicode characters
-	std::wstring buffer;
-	Stream::ViewText view(source);
-	if (!view.ReadTextString(buffer, false))
+	// Load the raw, undecoded contents of the source stream into a byte buffer. Note that we
+	// deliberately do not perform any text decoding of our own here. Determining the encoding
+	// of an XML document is the parser's job, and expat does it properly. It handles byte
+	// order marks, the encoding attribute of the XML declaration, and detection of UTF16
+	// input from the leading bytes of the document. Decoding the document ourselves and
+	// re-encoding it into something to hand to the parser would achieve nothing except adding
+	// a second place for characters to be lost.
+	Stream::IStream::SizeType streamPos = source.GetStreamPos();
+	Stream::IStream::SizeType streamSize = source.Size();
+	if (streamSize <= streamPos)
 	{
 		return false;
 	}
-	if (buffer.empty())
+	std::vector<unsigned char> buffer((size_t)(streamSize - streamPos));
+	if (!source.ReadData(&buffer[0], (Stream::IStream::SizeType)buffer.size()))
 	{
 		return false;
 	}
@@ -59,11 +66,11 @@ bool HierarchicalStorageTree::LoadTree(Stream::IStream& source)
 
 	// Parse the XML data
 	_currentNodeDuringLoad = 0;
-	if (XML_Parse(parser, (char*)&buffer[0], (int)(buffer.size() * sizeof(wchar_t)), 1) != XML_STATUS_OK)
+	if (XML_Parse(parser, (const char*)&buffer[0], (int)buffer.size(), 1) != XML_STATUS_OK)
 	{
 		// If XML parsing failed, set the error string, and return false.
 		std::wstringstream errorStream;
-		errorStream << XML_ErrorString(XML_GetErrorCode(parser)) << L" at line " << XML_GetCurrentLineNumber(parser);
+		errorStream << ConvertXMLCharToWString(XML_ErrorString(XML_GetErrorCode(parser))) << L" at line " << XML_GetCurrentLineNumber(parser);
 		_errorString = errorStream.str();
 		XML_ParserFree(parser);
 		return false;
@@ -88,6 +95,17 @@ bool HierarchicalStorageTree::SaveNode(IHierarchicalStorageNode& node, Stream::I
 	for (std::list<IHierarchicalStorageAttribute*>::const_iterator i = attributeList.begin(); i != attributeList.end(); ++i)
 	{
 		std::wstring name = (*i)->GetName();
+
+		// Skip the two attributes which are generated from the node state further below. The
+		// load process records them as ordinary attributes as well as acting on them, so a
+		// node which came from a file already carries them in its attribute list. Without this
+		// they would be written out twice, producing a document with duplicate attribute names
+		// which is not well formed XML and which the parser refuses to load back.
+		if ((name == L"BinaryDataPresent") || (name == L"SeparateBinaryData"))
+		{
+			continue;
+		}
+
 		std::wstring value = (*i)->GetValue();
 		std::wstring finalValue;
 		for (unsigned int valuePos = 0; valuePos < value.length(); ++valuePos)
@@ -202,15 +220,13 @@ void XMLCALL HierarchicalStorageTree::LoadStartElement(void *userData, const XML
 		tree->_currentNodeDuringLoad = node;
 	}
 
-	node->SetName(std::wstring(aname));
+	node->SetName(ConvertXMLCharToWString(aname));
 	while (*aatts != 0)
 	{
-		std::wstring name;
-		std::wstring value;
-		name = (*(aatts++));
+		std::wstring name = ConvertXMLCharToWString(*(aatts++));
 		if (*aatts != 0)
 		{
-			value = (*(aatts++));
+			std::wstring value = ConvertXMLCharToWString(*(aatts++));
 			node->CreateAttribute(name, value);
 		}
 	}
@@ -230,6 +246,16 @@ void XMLCALL HierarchicalStorageTree::LoadEndElement(void *userData, const XML_C
 void XMLCALL HierarchicalStorageTree::LoadData(void *userData, const XML_Char *s, int len)
 {
 	HierarchicalStorageTree* tree = (HierarchicalStorageTree*)userData;
+	if (tree->_currentNodeDuringLoad == 0)
+	{
+		return;
+	}
+
+	// Convert the character data supplied by the parser into the in-memory string
+	// representation before doing anything else with it. Filtering has to happen on decoded
+	// characters, never on raw encoded bytes, since a multi-byte UTF8 sequence would
+	// otherwise be torn apart one byte at a time.
+	std::wstring chunk = ConvertXMLCharToWString(s, (size_t)len);
 
 	// Append all printable characters to the data stream
 	std::wstring data;
@@ -237,13 +263,20 @@ void XMLCALL HierarchicalStorageTree::LoadData(void *userData, const XML_Char *s
 	{
 		data = tree->_currentNodeDuringLoad->GetData();
 	}
-	for (int i = 0; i < len; ++i)
+	for (size_t i = 0; i < chunk.size(); ++i)
 	{
-		// Exclude all characters that are not printable, and exclude all whitespace
-		// characters with the exception of space.
-		if ((iswprint(*(s + i)) != 0) && ((iswspace(*(s + i)) == 0) || (*(s + i) == L' ')))
+		// Exclude the control characters, which is what the layout whitespace inserted by the
+		// save process is made up of. Everything else is kept.
+		//
+		// Note that this test used to be written in terms of iswprint and iswspace. Those
+		// functions are locale dependent, and under the default "C" locale they report every
+		// character outside the ASCII range as neither printable nor whitespace, which would
+		// silently delete all non-ASCII text content on load. The explicit test below is
+		// locale independent and behaves identically to the old one over the ASCII range.
+		unsigned int character = (unsigned int)chunk[i];
+		if ((character >= 0x20) && (character != 0x7F))
 		{
-			data.push_back(*(s + i));
+			data.push_back(chunk[i]);
 		}
 	}
 	if (tree->_currentNodeDuringLoad->IsAttributePresent(L"BinaryDataPresent"))
@@ -358,4 +391,52 @@ std::wstring HierarchicalStorageTree::GetNumericCharacterReference(wchar_t chara
 	std::wstringstream substitution;
 	substitution << L"&#" << (unsigned int)character << L';';
 	return substitution.str();
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// Text conversion functions
+//----------------------------------------------------------------------------------------------------------------------
+std::wstring HierarchicalStorageTree::ConvertXMLCharToWString(const XML_Char* data, size_t length)
+{
+#ifdef XML_UNICODE_WCHAR_T
+	// Expat is operating in its wide character mode, which means XML_Char is wchar_t and the
+	// strings it hands us are already in the in-memory representation used throughout this
+	// library. No conversion is required or wanted.
+	return std::wstring(data, data + length);
+#else
+	// Expat is operating in its default mode, so the supplied string is UTF8. Decode it using
+	// the stream library rather than hand-rolling the conversion here. The stream library
+	// already implements UTF8 decoding with the notion of a platform native wchar_t encoding,
+	// including recombining or splitting surrogate pairs as the platform requires, and
+	// duplicating that logic is exactly how encoding bugs get introduced.
+	if (length == 0)
+	{
+		return std::wstring();
+	}
+	Stream::Buffer buffer(Stream::IStream::TextEncoding::UTF8, Stream::IStream::NewLineEncoding::Unix, Stream::IStream::ByteOrder::LittleEndian, 0);
+	if (!buffer.WriteData((const unsigned char*)data, (Stream::IStream::SizeType)length))
+	{
+		return std::wstring();
+	}
+	buffer.SetStreamPos(0);
+	std::wstring result;
+	Stream::ViewText view(buffer);
+	view.ReadTextString(result, false);
+	return result;
+#endif
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+std::wstring HierarchicalStorageTree::ConvertXMLCharToWString(const XML_Char* data)
+{
+	if (data == 0)
+	{
+		return std::wstring();
+	}
+	size_t length = 0;
+	while (data[length] != (XML_Char)0)
+	{
+		++length;
+	}
+	return ConvertXMLCharToWString(data, length);
 }

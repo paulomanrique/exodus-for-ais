@@ -1,0 +1,6 @@
+build/
+
+# The repository root ignores "Debug/" to keep Visual Studio output directories out of the
+# tree. The test stub directory below has to be named Debug so that #include "Debug/Debug.pkg"
+# resolves to it, so it is re-included explicitly here.
+!stubs/Debug/

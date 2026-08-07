@@ -1,0 +1,20 @@
+// Test-only stand-in for Support Libraries/Debug/Debug.pkg.
+//
+// Stream/Buffer.inl includes the Debug package purely to get DebugAssert. The real package
+// transitively drags in WindowsSupport, which is Windows-only and is being ported separately.
+// Rather than wait on that, this test provides the one symbol that is actually used. It is
+// placed ahead of the Support Libraries include path only by this test's build script, so it
+// cannot affect any other build.
+#ifndef __TESTSTUB_DEBUG_PKG__
+#define __TESTSTUB_DEBUG_PKG__
+#include <cassert>
+
+#ifdef NDEBUG
+#define DebugAssert(expr)
+#define ReleaseAssert(expr) assert(expr)
+#else
+#define DebugAssert(expr) assert(expr)
+#define ReleaseAssert(expr) assert(expr)
+#endif
+
+#endif

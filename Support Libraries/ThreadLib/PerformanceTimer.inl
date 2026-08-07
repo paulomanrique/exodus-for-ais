@@ -82,8 +82,8 @@ void PerformanceTimer::Sync(double targetExecutionTime, bool enableSync, bool ou
 		double remainingTimeInNanoseconds = targetExecutionTime - executionTimeInNanoseconds;
 		if (remainingTimeInNanoseconds >= sleepErrorAdjustmentInNanoseconds)
 		{
-			DWORD sleepTimeInMilliseconds = (DWORD)((remainingTimeInNanoseconds - sleepErrorAdjustmentInNanoseconds) / 1000000.0);
-			Sleep(sleepTimeInMilliseconds);
+			unsigned int sleepTimeInMilliseconds = (unsigned int)((remainingTimeInNanoseconds - sleepErrorAdjustmentInNanoseconds) / 1000000.0);
+			std::this_thread::sleep_for(std::chrono::milliseconds(sleepTimeInMilliseconds));
 		}
 
 		// Spin around sampling the current time until we reach the target time, taking

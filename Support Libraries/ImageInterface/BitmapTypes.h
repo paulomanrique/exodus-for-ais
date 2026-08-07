@@ -62,6 +62,16 @@ struct RGBQUAD
 	BYTE rgbReserved;
 };
 
+// The 3-byte colour table entry used by OS/2 1.x bitmaps, which pair with BITMAPCOREHEADER.
+// Note the absence of the padding byte RGBQUAD has - the loader relies on the size
+// difference to tell the two colour table formats apart.
+struct RGBTRIPLE
+{
+	BYTE rgbtBlue;
+	BYTE rgbtGreen;
+	BYTE rgbtRed;
+};
+
 struct BITMAPINFO
 {
 	BITMAPINFOHEADER bmiHeader;

@@ -1,3 +1,4 @@
+#include <cstring>
 #include "Image.h"
 #include "Stream/Stream.pkg"
 #include <climits>
@@ -2335,7 +2336,7 @@ bool Image::SaveDIBImage(Stream::IStream& stream, BITMAPINFOHEADER* bitmapHeader
 
 	// Populate the header information for the DIB image
 	DWORD bitmapHeaderSize = bitmapHeader->biSize;
-	ZeroMemory(bitmapHeader, bitmapHeaderSize);
+	std::memset(bitmapHeader, 0, bitmapHeaderSize);
 	bitmapHeader->biSize = bitmapHeaderSize;
 	bitmapHeader->biWidth = (LONG)_imageWidth;
 	bitmapHeader->biHeight = imageBottomUp? (LONG)_imageHeight: -((LONG)_imageHeight);

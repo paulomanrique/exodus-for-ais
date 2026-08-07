@@ -219,7 +219,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 	// Create and initialize the MMIOINFO structure, passing in the already open native
 	// file handle for the target.
 	MMIOINFO mmioInfo;
-	ZeroMemory(&mmioInfo, sizeof(mmioInfo));
+	std::memset(&mmioInfo, 0, sizeof(mmioInfo));
 	mmioInfo.fccIOProc = FOURCC_DOS;
 	mmioInfo.adwInfo[0] = (DWORD)HandleToLong(fileHandle);
 
@@ -235,7 +235,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 	if (openExistingFile)
 	{
 		// Attempt to load the RIFF chunk as a WAVE type
-		ZeroMemory(&_riffChunk, sizeof(_riffChunk));
+		std::memset(&_riffChunk, 0, sizeof(_riffChunk));
 		_riffChunk.fccType = mmioFOURCC('W', 'A', 'V', 'E');
 		MMRESULT mmioDescendReturn = mmioDescend(_mmioHandle, &_riffChunk, NULL, MMIO_FINDRIFF);
 		if (mmioDescendReturn != MMSYSERR_NOERROR)
@@ -245,7 +245,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		}
 
 		// Attempt to locate the format chunk
-		ZeroMemory(&_fmtChunk, sizeof(_fmtChunk));
+		std::memset(&_fmtChunk, 0, sizeof(_fmtChunk));
 		_fmtChunk.ckid = mmioFOURCC('f', 'm', 't', ' ');
 		mmioDescendReturn = mmioDescend(_mmioHandle, &_fmtChunk, &_riffChunk, MMIO_FINDCHUNK);
 		if (mmioDescendReturn != MMSYSERR_NOERROR)
@@ -298,7 +298,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		}
 
 		// Attempt to locate the data chunk
-		ZeroMemory(&_dataChunk, sizeof(_dataChunk));
+		std::memset(&_dataChunk, 0, sizeof(_dataChunk));
 		_dataChunk.ckid = mmioFOURCC('d', 'a', 't', 'a');
 		mmioDescendReturn = mmioDescend(_mmioHandle, &_dataChunk, &_riffChunk, MMIO_FINDCHUNK);
 		if (mmioDescendReturn != MMSYSERR_NOERROR)
@@ -321,7 +321,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		}
 
 		// Write the WAVE chunk header
-		ZeroMemory(&_riffChunk, sizeof(_riffChunk));
+		std::memset(&_riffChunk, 0, sizeof(_riffChunk));
 		_riffChunk.fccType = mmioFOURCC('W', 'A', 'V', 'E');
 		MMRESULT mmioCreateChunkReturn;
 		mmioCreateChunkReturn = mmioCreateChunk(_mmioHandle, &_riffChunk, MMIO_CREATERIFF);
@@ -332,7 +332,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		}
 
 		// Write the format chunk header
-		ZeroMemory(&_fmtChunk, sizeof(_fmtChunk));
+		std::memset(&_fmtChunk, 0, sizeof(_fmtChunk));
 		_fmtChunk.ckid = mmioFOURCC('f', 'm', 't', ' ');
 		mmioCreateChunkReturn = mmioCreateChunk(_mmioHandle, &_fmtChunk, 0);
 		if (mmioCreateChunkReturn != MMSYSERR_NOERROR)
@@ -379,7 +379,7 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 		}
 
 		// Write the data chunk header
-		ZeroMemory(&_dataChunk, sizeof(_dataChunk));
+		std::memset(&_dataChunk, 0, sizeof(_dataChunk));
 		_dataChunk.ckid = mmioFOURCC('d', 'a', 't', 'a');
 		mmioCreateChunkReturn = mmioCreateChunk(_mmioHandle, &_dataChunk, 0);
 		if (mmioCreateChunkReturn != MMSYSERR_NOERROR)

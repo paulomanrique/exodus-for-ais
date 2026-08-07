@@ -1,3 +1,4 @@
+#include <cstring>
 #include "Stream.h"
 #ifndef __WAVFILE_H__
 #define __WAVFILE_H__

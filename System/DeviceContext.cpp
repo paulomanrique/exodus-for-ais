@@ -547,7 +547,7 @@ void DeviceContext::ExecuteWorkerThreadStepWithDependencies()
 			{
 				while ((_currentTimesliceProgress > _deviceDependencies[i].device->_currentTimesliceProgress) && _deviceDependencies[i].dependencyEnabled)
 				{
-					Sleep(0);
+					std::this_thread::yield();
 				}
 			}
 			_currentTimesliceProgress += _device.ExecuteStep();
@@ -669,7 +669,7 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 					{
 						while (((device1->_deviceDependencies[i].device != device2) || device1->_sharedExecuteThreadSpinoffRejoinRequested) && (device1->_currentTimesliceProgress > device1->_deviceDependencies[i].device->_currentTimesliceProgress) && device1->_deviceDependencies[i].dependencyEnabled)
 						{
-							Sleep(0);
+							std::this_thread::yield();
 						}
 					}
 					device1->_currentTimesliceProgress += device1->_device.ExecuteStep();
@@ -694,7 +694,7 @@ void DeviceContext::ExecuteWorkerThreadStepMultipleDeviceSharedDependencies(Devi
 					{
 						while (((device2->_deviceDependencies[i].device != device1) || device1->_sharedExecuteThreadSpinoffRejoinRequested) && (device2->_currentTimesliceProgress > device2->_deviceDependencies[i].device->_currentTimesliceProgress) && device2->_deviceDependencies[i].dependencyEnabled)
 						{
-							Sleep(0);
+							std::this_thread::yield();
 						}
 					}
 					device2->_currentTimesliceProgress += device2->_device.ExecuteStep();
@@ -857,7 +857,7 @@ void DeviceContext::ExecuteWorkerThreadStepSharedExecutionThreadSpinoff()
 			{
 				while ((spinoffThreadTargetDevice->_currentTimesliceProgress > spinoffThreadTargetDevice->_deviceDependencies[i].device->_currentTimesliceProgress) && spinoffThreadTargetDevice->_deviceDependencies[i].dependencyEnabled)
 				{
-					Sleep(0);
+					std::this_thread::yield();
 				}
 			}
 			spinoffThreadTargetDevice->_currentTimesliceProgress += spinoffThreadTargetDevice->_device.ExecuteStep();

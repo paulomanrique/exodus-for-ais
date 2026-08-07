@@ -1,3 +1,7 @@
+// The attribute functions below call through to members of IHierarchicalStorageAttribute,
+// which the header only forward declares. The complete definition is required here.
+#include "IHierarchicalStorageAttribute.h"
+
 //----------------------------------------------------------------------------------------------------------------------
 // Child functions
 //----------------------------------------------------------------------------------------------------------------------

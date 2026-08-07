@@ -2,7 +2,12 @@
 #define __HIERARCHICALSTORAGENODE_H__
 #include "HierarchicalStorageInterface/HierarchicalStorageInterface.pkg"
 #include "HierarchicalStorageAttribute.h"
-#include "Stream/Stream.pkg"
+// Note that this deliberately includes just the part of the stream package which is actually
+// needed here, rather than Stream/Stream.pkg. The package header additionally pulls in the
+// WindowsSupport and Debug packages, neither of which this library uses and neither of which
+// exists outside Windows. Consumers of this library still receive the full stream package
+// through HierarchicalStorage.pkg, which lists it as a public dependency.
+#include "Stream/Buffer.h"
 #include <vector>
 #include <map>
 #include <string>

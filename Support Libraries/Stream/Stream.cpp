@@ -1,5 +1,21 @@
 #include "Stream.h"
+#include <cwchar>
 namespace Stream {
+
+// The UnicodeCodePoint structure stores a single unicode code point using whatever encoding
+// wchar_t uses natively on the target platform. On Windows, wchar_t is 16 bits wide and uses
+// UTF16, so code points outside the basic multilingual plane occupy two code units in the
+// form of a surrogate pair. On most unix platforms, wchar_t is 32 bits wide and uses UTF32,
+// where every code point always occupies exactly one code unit and surrogate pairs never
+// appear. The conversion functions at the bottom of this file are the only place where that
+// distinction matters, since they form the boundary between the native representation and
+// the various stream encodings. Everything else in this library works in terms of
+// UnicodeCodePoint and is unaffected.
+#if (WCHAR_MAX > 0xFFFF)
+#define STREAM_WCHAR_T_IS_UTF32 1
+#else
+#define STREAM_WCHAR_T_IS_UTF32 0
+#endif
 
 //----------------------------------------------------------------------------------------------------------------------
 // Byte order mark functions
@@ -2418,27 +2434,51 @@ void Stream<B>::ConvertASCIIToUnicodeCodePoint(unsigned char source, typename B:
 {
 	target.surrogatePair = false;
 	target.codeUnit1 = (wchar_t)source;
+	target.codeUnit2 = 0;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 template<class B>
 void Stream<B>::ConvertUTF16ToUnicodeCodePoint(unsigned short codeUnit1, unsigned short codeUnit2, bool surrogatePair, typename B::UnicodeCodePoint& target)
 {
-	//##TODO## Handle platforms where wchar_t uses UTF32 encoding
+#if STREAM_WCHAR_T_IS_UTF32
+	// A single wchar_t holds a complete code point on this platform, so any surrogate pair
+	// present in the source data needs to be recombined into one code unit.
+	if (surrogatePair)
+	{
+		target.surrogatePair = false;
+		target.codeUnit1 = (wchar_t)(0x10000 + ((((unsigned int)codeUnit1 & 0x03FF) << 10) | ((unsigned int)codeUnit2 & 0x03FF)));
+		target.codeUnit2 = 0;
+	}
+	else
+	{
+		target.surrogatePair = false;
+		target.codeUnit1 = (wchar_t)codeUnit1;
+		target.codeUnit2 = 0;
+	}
+#else
 	target.surrogatePair = surrogatePair;
 	target.codeUnit1 = (wchar_t)codeUnit1;
 	target.codeUnit2 = (wchar_t)codeUnit2;
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 template<class B>
 void Stream<B>::ConvertUTF32ToUnicodeCodePoint(unsigned int source, typename B::UnicodeCodePoint& target)
 {
-	//##TODO## Handle platforms where wchar_t uses UTF32 encoding
+#if STREAM_WCHAR_T_IS_UTF32
+	// A single wchar_t holds a complete code point on this platform, so the code point can be
+	// stored verbatim and surrogate pairs are never required.
+	target.surrogatePair = false;
+	target.codeUnit1 = (wchar_t)source;
+	target.codeUnit2 = 0;
+#else
 	if ((source & 0xFFFF0000) == 0)
 	{
 		target.surrogatePair = false;
 		target.codeUnit1 = (wchar_t)source;
+		target.codeUnit2 = 0;
 	}
 	else
 	{
@@ -2446,31 +2486,59 @@ void Stream<B>::ConvertUTF32ToUnicodeCodePoint(unsigned int source, typename B::
 		target.codeUnit1 = (wchar_t)((((source - 0x10000) >> 10) & 0x03FF) | 0xD800);
 		target.codeUnit2 = (wchar_t)(((source - 0x10000) & 0x03FF) | 0xDC00);
 	}
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 template<class B>
 void Stream<B>::ConvertUnicodeCodePointToUTF16(const typename B::UnicodeCodePoint& source, unsigned short& codeUnit1, unsigned short& codeUnit2, bool& surrogatePair)
 {
-	//##TODO## Handle platforms where wchar_t uses UTF32 encoding
+#if STREAM_WCHAR_T_IS_UTF32
+	// A single wchar_t holds a complete code point on this platform, so a code point outside
+	// the basic multilingual plane needs to be split into a surrogate pair in order to be
+	// represented in UTF16.
+	unsigned int codePoint = (unsigned int)source.codeUnit1;
+	if (codePoint > 0x0000FFFF)
+	{
+		surrogatePair = true;
+		codeUnit1 = (unsigned short)((((codePoint - 0x10000) >> 10) & 0x03FF) | 0xD800);
+		codeUnit2 = (unsigned short)(((codePoint - 0x10000) & 0x03FF) | 0xDC00);
+	}
+	else
+	{
+		surrogatePair = false;
+		codeUnit1 = (unsigned short)codePoint;
+		codeUnit2 = 0;
+	}
+#else
 	surrogatePair = source.surrogatePair;
-	codeUnit1 = source.codeUnit1;
-	codeUnit2 = source.codeUnit2;
+	codeUnit1 = (unsigned short)source.codeUnit1;
+	codeUnit2 = (unsigned short)source.codeUnit2;
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
 template<class B>
 void Stream<B>::ConvertUnicodeCodePointToUTF32(const typename B::UnicodeCodePoint& source, unsigned int& target)
 {
-	//##TODO## Handle platforms where wchar_t uses UTF32 encoding
+#if STREAM_WCHAR_T_IS_UTF32
+	// A single wchar_t holds a complete code point on this platform, and that code point is
+	// already a UTF32 code unit.
+	target = (unsigned int)source.codeUnit1;
+#else
 	if (!source.surrogatePair)
 	{
 		target = (unsigned int)((unsigned short)source.codeUnit1);
 	}
 	else
 	{
-		target = ((unsigned int)(source.codeUnit1 & 0x03FF) << 10) | (unsigned int)(source.codeUnit2 & 0x3FF);
+		// Note that the 0x10000 bias which is removed when a code point is split into a
+		// surrogate pair has to be added back here. Without it, every code point outside the
+		// basic multilingual plane decodes to a value 0x10000 too low, which silently
+		// corrupts the character when it is written out as UTF8 or UTF32.
+		target = 0x10000 + ((((unsigned int)source.codeUnit1 & 0x03FF) << 10) | ((unsigned int)source.codeUnit2 & 0x03FF));
 	}
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -2478,6 +2546,7 @@ template<class B>
 bool Stream<B>::ConvertCharToUnicodeCodePoint(char source, typename B::UnicodeCodePoint& target)
 {
 	target.codeUnit1 = (wchar_t)((unsigned char)source);
+	target.codeUnit2 = 0;
 	target.surrogatePair = false;
 	return true;
 }
@@ -2486,6 +2555,28 @@ bool Stream<B>::ConvertCharToUnicodeCodePoint(char source, typename B::UnicodeCo
 template<class B>
 bool Stream<B>::ConvertWCharTToUnicodeCodePoint(const wchar_t* source, typename B::UnicodeCodePoint& target, typename B::SizeType bufferSize, typename B::SizeType& codeUnitsRead)
 {
+#if STREAM_WCHAR_T_IS_UTF32
+	// A single wchar_t holds a complete code point on this platform, so exactly one code unit
+	// is consumed and surrogate pairs never occur. Note that truncating the source to an
+	// unsigned short here, as the UTF16 path below does, would silently mangle every
+	// character outside the basic multilingual plane.
+	if ((bufferSize - codeUnitsRead) <= 0)
+	{
+		return false;
+	}
+	unsigned int codePoint = (unsigned int)*source;
+	++codeUnitsRead;
+
+	// A lone surrogate is not a valid code point, and neither is anything above the last
+	// unicode code plane. Reject both rather than passing invalid data further along.
+	if (((codePoint & 0xFFFFF800) == 0x0000D800) || (codePoint > 0x0010FFFF))
+	{
+		return false;
+	}
+
+	ConvertUTF32ToUnicodeCodePoint(codePoint, target);
+	return true;
+#else
 	if ((bufferSize - codeUnitsRead) <= 0)
 	{
 		return false;
@@ -2526,6 +2617,7 @@ bool Stream<B>::ConvertWCharTToUnicodeCodePoint(const wchar_t* source, typename 
 	}
 	ConvertUTF16ToUnicodeCodePoint(codeUnit1, codeUnit2, surrogatePair, target);
 	return true;
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------

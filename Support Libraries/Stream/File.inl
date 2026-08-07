@@ -163,12 +163,13 @@ bool File::Open(const std::wstring& filename, OpenMode openMode, CreateMode crea
 		openFlags |= O_CREAT;
 		break;
 	case CreateMode::Create:
-		openFlags |= O_CREAT;
+		openFlags |= O_CREAT | O_TRUNC;
 		break;
 	case CreateMode::CreateNew:
 		openFlags |= O_CREAT | O_EXCL;
 		break;
 	case CreateMode::Overwrite:
+		openFlags |= O_TRUNC;
 		break;
 	default:
 		return false;
@@ -208,18 +209,11 @@ bool File::Open(const std::wstring& filename, OpenMode openMode, CreateMode crea
 
 	do
 	{
-		_fileHandle = open(filenameUtf8.c_str(), openFlags, 0666);
+		_fileHandle = open(filenameUtf8.c_str(), openFlags, 0644);
 	}
 	while ((_fileHandle < 0) && (errno == EINTR));
 	if (_fileHandle < 0)
 	{
-		return false;
-	}
-	if (((createMode == CreateMode::Create) || (createMode == CreateMode::Overwrite)) &&
-		(ftruncate(_fileHandle, 0) != 0))
-	{
-		(void)close(_fileHandle);
-		_fileHandle = -1;
 		return false;
 	}
 #endif

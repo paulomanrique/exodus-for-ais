@@ -1,5 +1,79 @@
 namespace Stream {
 
+#ifndef _WIN32
+//----------------------------------------------------------------------------------------------------------------------
+// Portable RIFF helpers
+//----------------------------------------------------------------------------------------------------------------------
+inline FOURCC WAVFileFourCC(char byte0, char byte1, char byte2, char byte3)
+{
+	return (FOURCC)(unsigned char)byte0 |
+		((FOURCC)(unsigned char)byte1 << 8) |
+		((FOURCC)(unsigned char)byte2 << 16) |
+		((FOURCC)(unsigned char)byte3 << 24);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileReadBytes(File& file, void* data, File::SizeType byteCount)
+{
+	return file.ReadData((unsigned char*)data, byteCount);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileWriteBytes(File& file, const void* data, File::SizeType byteCount)
+{
+	return file.WriteData((const unsigned char*)data, byteCount);
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileReadWORD(File& file, WORD& data)
+{
+	unsigned char bytes[2];
+	if (!WAVFileReadBytes(file, bytes, sizeof(bytes)))
+	{
+		return false;
+	}
+	data = (WORD)bytes[0] | ((WORD)bytes[1] << 8);
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileReadDWORD(File& file, DWORD& data)
+{
+	unsigned char bytes[4];
+	if (!WAVFileReadBytes(file, bytes, sizeof(bytes)))
+	{
+		return false;
+	}
+	data = (DWORD)bytes[0] |
+		((DWORD)bytes[1] << 8) |
+		((DWORD)bytes[2] << 16) |
+		((DWORD)bytes[3] << 24);
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileWriteWORD(File& file, WORD data)
+{
+	const unsigned char bytes[2] = {
+		(unsigned char)data,
+		(unsigned char)(data >> 8)
+	};
+	return WAVFileWriteBytes(file, bytes, sizeof(bytes));
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+inline bool WAVFileWriteDWORD(File& file, DWORD data)
+{
+	const unsigned char bytes[4] = {
+		(unsigned char)data,
+		(unsigned char)(data >> 8),
+		(unsigned char)(data >> 16),
+		(unsigned char)(data >> 24)
+	};
+	return WAVFileWriteBytes(file, bytes, sizeof(bytes));
+}
+#endif
+
 //----------------------------------------------------------------------------------------------------------------------
 // Enumerations
 //----------------------------------------------------------------------------------------------------------------------
@@ -23,7 +97,12 @@ enum class WAVFile::CreateMode
 // Constructors
 //----------------------------------------------------------------------------------------------------------------------
 WAVFile::WAVFile()
-:_fileBuffer(0), _bufferSize(0), _fileOpen(false), _waveHeaderLoaded(false), _savedSampleCount(0)
+:
+_fileOpen(false),
+#ifndef _WIN32
+_dataBytesRemaining(0), _updateChunkSizesOnClose(false),
+#endif
+_waveHeaderLoaded(false), _savedSampleCount(0), _fileBuffer(0), _bufferSize(0)
 {
 	SetByteOrder(ByteOrder::LittleEndian);
 }
@@ -79,7 +158,9 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 	{
 		Close();
 	}
+	_savedSampleCount = 0;
 
+#ifdef _WIN32
 	// Build our parameters for CreateFile
 	DWORD shareMode;
 	DWORD desiredAccess;
@@ -307,6 +388,193 @@ bool WAVFile::Open(const std::wstring& filename, OpenMode openMode, CreateMode c
 			return false;
 		}
 	}
+#else
+	File::OpenMode fileOpenMode;
+	switch (openMode)
+	{
+	case OpenMode::ReadOnly:
+		fileOpenMode = File::OpenMode::ReadOnly;
+		break;
+	case OpenMode::WriteOnly:
+		fileOpenMode = File::OpenMode::WriteOnly;
+		break;
+	case OpenMode::ReadAndWrite:
+		fileOpenMode = File::OpenMode::ReadAndWrite;
+		break;
+	default:
+		return false;
+	}
+
+	bool openExistingFile = false;
+	File::CreateMode fileCreateMode;
+	switch (createMode)
+	{
+	case CreateMode::Open:
+		openExistingFile = true;
+		fileCreateMode = File::CreateMode::Open;
+		break;
+	case CreateMode::Create:
+		fileCreateMode = File::CreateMode::Create;
+		break;
+	case CreateMode::CreateNew:
+		fileCreateMode = File::CreateMode::CreateNew;
+		break;
+	case CreateMode::Overwrite:
+		fileCreateMode = File::CreateMode::Overwrite;
+		break;
+	default:
+		return false;
+	}
+
+	// WAVFile maintains its own data buffer, so keep the underlying File unbuffered.
+	if (!_file.Open(filename, fileOpenMode, fileCreateMode, 0))
+	{
+		return false;
+	}
+
+	const FOURCC riffID = WAVFileFourCC('R', 'I', 'F', 'F');
+	const FOURCC waveID = WAVFileFourCC('W', 'A', 'V', 'E');
+	const FOURCC fmtID = WAVFileFourCC('f', 'm', 't', ' ');
+	const FOURCC dataID = WAVFileFourCC('d', 'a', 't', 'a');
+
+	if (openExistingFile)
+	{
+		FOURCC fileID;
+		DWORD riffSize;
+		FOURCC fileType;
+		if (!WAVFileReadDWORD(_file, fileID) || !WAVFileReadDWORD(_file, riffSize) ||
+			!WAVFileReadDWORD(_file, fileType) || (fileID != riffID) || (fileType != waveID))
+		{
+			_file.Close();
+			return false;
+		}
+
+		_riffChunk = {};
+		_riffChunk.ckid = fileID;
+		_riffChunk.cksize = riffSize;
+		_riffChunk.fccType = fileType;
+		_riffChunk.dwDataOffset = 12;
+
+		const SizeType fileSize = _file.Size();
+		SizeType riffEnd = (SizeType)riffSize + 8;
+		if (riffEnd > fileSize)
+		{
+			riffEnd = fileSize;
+		}
+
+		bool formatChunkFound = false;
+		bool dataChunkFound = false;
+		while (_file.GetStreamPos() + 8 <= riffEnd)
+		{
+			FOURCC chunkID;
+			DWORD chunkSize;
+			if (!WAVFileReadDWORD(_file, chunkID) || !WAVFileReadDWORD(_file, chunkSize))
+			{
+				break;
+			}
+
+			const SizeType chunkDataOffset = _file.GetStreamPos();
+			if ((chunkDataOffset > riffEnd) || ((SizeType)chunkSize > (riffEnd - chunkDataOffset)))
+			{
+				break;
+			}
+
+			if ((chunkID == fmtID) && !formatChunkFound)
+			{
+				const unsigned int waveHeaderSize = sizeof(_waveHeader.wFormatTag) +
+					sizeof(_waveHeader.nChannels) + sizeof(_waveHeader.nSamplesPerSec) +
+					sizeof(_waveHeader.nAvgBytesPerSec) + sizeof(_waveHeader.nBlockAlign) +
+					sizeof(_waveHeader.wBitsPerSample);
+				if ((chunkSize < waveHeaderSize) ||
+					!WAVFileReadWORD(_file, _waveHeader.wFormatTag) ||
+					!WAVFileReadWORD(_file, _waveHeader.nChannels) ||
+					!WAVFileReadDWORD(_file, _waveHeader.nSamplesPerSec) ||
+					!WAVFileReadDWORD(_file, _waveHeader.nAvgBytesPerSec) ||
+					!WAVFileReadWORD(_file, _waveHeader.nBlockAlign) ||
+					!WAVFileReadWORD(_file, _waveHeader.wBitsPerSample))
+				{
+					break;
+				}
+				_waveHeader.cbSize = 0;
+				_fmtChunk = {};
+				_fmtChunk.ckid = chunkID;
+				_fmtChunk.cksize = chunkSize;
+				_fmtChunk.dwDataOffset = (DWORD)chunkDataOffset;
+				formatChunkFound = true;
+			}
+			else if ((chunkID == dataID) && !dataChunkFound)
+			{
+				_dataChunk = {};
+				_dataChunk.ckid = chunkID;
+				_dataChunk.cksize = chunkSize;
+				_dataChunk.dwDataOffset = (DWORD)chunkDataOffset;
+				dataChunkFound = true;
+			}
+
+			if (formatChunkFound && dataChunkFound)
+			{
+				break;
+			}
+
+			_file.SetStreamPos(chunkDataOffset + chunkSize + (chunkSize & 1));
+		}
+
+		if (!formatChunkFound || !dataChunkFound || (_waveHeader.nBlockAlign == 0))
+		{
+			_file.Close();
+			return false;
+		}
+
+		_waveHeaderLoaded = true;
+		_savedSampleCount = (_dataChunk.cksize / _waveHeader.nBlockAlign);
+		_dataBytesRemaining = _dataChunk.cksize;
+		_file.SetStreamPos(_dataChunk.dwDataOffset);
+		_updateChunkSizesOnClose = false;
+	}
+	else
+	{
+		if (!_waveHeaderLoaded)
+		{
+			_file.Close();
+			return false;
+		}
+
+		_riffChunk = {};
+		_riffChunk.ckid = riffID;
+		_riffChunk.fccType = waveID;
+		_riffChunk.dwDataOffset = 12;
+		_fmtChunk = {};
+		_fmtChunk.ckid = fmtID;
+		_fmtChunk.cksize = 16;
+		_fmtChunk.dwDataOffset = 20;
+		_dataChunk = {};
+		_dataChunk.ckid = dataID;
+
+		bool writeSucceeded = true;
+		writeSucceeded &= WAVFileWriteDWORD(_file, riffID);
+		writeSucceeded &= WAVFileWriteDWORD(_file, 0);
+		writeSucceeded &= WAVFileWriteDWORD(_file, waveID);
+		writeSucceeded &= WAVFileWriteDWORD(_file, fmtID);
+		writeSucceeded &= WAVFileWriteDWORD(_file, _fmtChunk.cksize);
+		writeSucceeded &= WAVFileWriteWORD(_file, _waveHeader.wFormatTag);
+		writeSucceeded &= WAVFileWriteWORD(_file, _waveHeader.nChannels);
+		writeSucceeded &= WAVFileWriteDWORD(_file, _waveHeader.nSamplesPerSec);
+		writeSucceeded &= WAVFileWriteDWORD(_file, _waveHeader.nAvgBytesPerSec);
+		writeSucceeded &= WAVFileWriteWORD(_file, _waveHeader.nBlockAlign);
+		writeSucceeded &= WAVFileWriteWORD(_file, _waveHeader.wBitsPerSample);
+		writeSucceeded &= WAVFileWriteDWORD(_file, dataID);
+		writeSucceeded &= WAVFileWriteDWORD(_file, 0);
+		if (!writeSucceeded)
+		{
+			_file.Close();
+			return false;
+		}
+
+		_dataChunk.dwDataOffset = (DWORD)_file.GetStreamPos();
+		_dataBytesRemaining = 0;
+		_updateChunkSizesOnClose = true;
+	}
+#endif
 
 	// Initialize the buffer for the file
 	if (_bufferSize != bufferSize)
@@ -334,6 +602,7 @@ void WAVFile::Close()
 		// Flag that a file is no longer open
 		_fileOpen = false;
 
+#ifdef _WIN32
 		// Ascend out of the data chunk
 		mmioAscend(_mmioHandle, &_dataChunk, 0);
 
@@ -342,6 +611,27 @@ void WAVFile::Close()
 
 		// Close the MMIO file handle
 		mmioClose(_mmioHandle, 0);
+#else
+		if (_updateChunkSizesOnClose)
+		{
+			const SizeType dataSize = _file.GetStreamPos() - _dataChunk.dwDataOffset;
+			if ((dataSize & 1) != 0)
+			{
+				const unsigned char paddingByte = 0;
+				WAVFileWriteBytes(_file, &paddingByte, sizeof(paddingByte));
+			}
+
+			const SizeType fileSize = _file.GetStreamPos();
+			_dataChunk.cksize = (DWORD)dataSize;
+			_riffChunk.cksize = (DWORD)(fileSize - 8);
+			_file.SetStreamPos(_dataChunk.dwDataOffset - sizeof(DWORD));
+			WAVFileWriteDWORD(_file, _dataChunk.cksize);
+			_file.SetStreamPos(sizeof(FOURCC));
+			WAVFileWriteDWORD(_file, _riffChunk.cksize);
+		}
+		_file.Close();
+		_updateChunkSizesOnClose = false;
+#endif
 	}
 }
 
@@ -366,11 +656,23 @@ bool WAVFile::ReadBinary(void* rawData, SizeType bytesToRead)
 	result &= EmptyDataBuffer();
 
 	// Perform the read
+#ifdef _WIN32
 	LONG mmioReadReturn = mmioRead(_mmioHandle, (char*)rawData, (LONG)bytesToRead);
 
 	// Flag that the read operation was successful if no error was returned, and we read
 	// the same number of bytes that were requested.
 	result &= (mmioReadReturn != -1) && (mmioReadReturn == (LONG)bytesToRead);
+#else
+	if (bytesToRead > _dataBytesRemaining)
+	{
+		return false;
+	}
+	result &= WAVFileReadBytes(_file, rawData, bytesToRead);
+	if (result)
+	{
+		_dataBytesRemaining -= bytesToRead;
+	}
+#endif
 
 	// Return the result of the operation
 	return result;
@@ -435,11 +737,15 @@ bool WAVFile::WriteBinaryUnbuffered(const void* rawData, SizeType bytesToWrite)
 	}
 
 	// Perform the write
+#ifdef _WIN32
 	LONG mmioWriteReturn = mmioWrite(_mmioHandle, (const char*)rawData, (LONG)bytesToWrite);
 
 	// Return true if the write was successful, and we wrote the same number of bytes that
 	// were supplied.
 	return (mmioWriteReturn != -1) && (mmioWriteReturn == (LONG)bytesToWrite);
+#else
+	return WAVFileWriteBytes(_file, rawData, bytesToWrite);
+#endif
 }
 
 //----------------------------------------------------------------------------------------------------------------------

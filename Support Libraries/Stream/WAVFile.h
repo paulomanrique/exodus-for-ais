@@ -2,7 +2,51 @@
 #ifndef __WAVFILE_H__
 #define __WAVFILE_H__
 #include <string>
+#ifdef _WIN32
 #include "WindowsSupport/WindowsSupport.pkg"
+#else
+#include <cstdint>
+#include "File.h"
+
+// The Stream library reads and writes the RIFF/WAVE format, and uses the Win32 structures
+// for it. These structures are not really Windows API types though - they describe the
+// standardised layout and metadata of RIFF/WAVE files. On Windows they come from the
+// multimedia headers; everywhere else we define them here, so WAV support keeps working
+// rather than being amputated from the Linux build.
+//
+// The layouts below must match the file format byte for byte. Do not reorder or resize the
+// members, and do not remove the packing directives.
+typedef uint32_t DWORD;
+typedef uint16_t WORD;
+typedef uint32_t FOURCC;
+
+#pragma pack(push, 1)
+
+struct MMCKINFO
+{
+	FOURCC ckid;
+	DWORD cksize;
+	FOURCC fccType;
+	DWORD dwDataOffset;
+	DWORD dwFlags;
+};
+
+struct WAVEFORMATEX
+{
+	WORD wFormatTag;
+	WORD nChannels;
+	DWORD nSamplesPerSec;
+	DWORD nAvgBytesPerSec;
+	WORD nBlockAlign;
+	WORD wBitsPerSample;
+	WORD cbSize;
+};
+
+#pragma pack(pop)
+
+// Format identifier stored in WAVEFORMATEX::wFormatTag.
+#define WAVE_FORMAT_PCM 1
+#endif
 namespace Stream {
 
 class WAVFile :public Stream<IStreamNonSeekable>
@@ -117,7 +161,13 @@ private:
 private:
 	// File handling
 	bool _fileOpen;
+#ifdef _WIN32
 	HMMIO _mmioHandle;
+#else
+	File _file;
+	SizeType _dataBytesRemaining;
+	bool _updateChunkSizesOnClose;
+#endif
 	MMCKINFO _riffChunk;
 	MMCKINFO _fmtChunk;
 	MMCKINFO _dataChunk;

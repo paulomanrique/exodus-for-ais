@@ -374,9 +374,12 @@ add_executable(exodus-probe
     "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHostConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessViewManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticDeviceRegistry.cpp"
-    # The concrete IDeviceInfo passed across the device registration interface. It contains
-    # no platform specific code, so it is reused rather than duplicated under host/.
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticExtensionRegistry.cpp"
+    # The concrete IDeviceInfo and IExtensionInfo passed across the device and extension
+    # registration interfaces. They contain no platform specific code, so they are reused
+    # rather than duplicated under host/.
     "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/DeviceInfo.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/ExtensionInfo.cpp"
     # The path handling half of WindowsSupport, which the system and device libraries call
     # into. It is compiled directly into the executable rather than being added as another
     # static library, so that static archive ordering cannot leave those references
@@ -425,7 +428,9 @@ add_executable(exodus-mcpd
     "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHostConfig.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessViewManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticDeviceRegistry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticExtensionRegistry.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/DeviceInfo.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/ExtensionInfo.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/WindowsSupport/PathFunctions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/AudioStream/AudioStream.cpp"
 )

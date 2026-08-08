@@ -3,6 +3,7 @@
 #include "HeadlessHost.h"
 #include "HeadlessHostConfig.h"
 #include "StaticDeviceRegistry.h"
+#include "StaticExtensionRegistry.h"
 #include "System.h"
 #include "Processor/Processor.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
@@ -88,6 +89,15 @@ bool Session::Initialize(const std::wstring& basePath, bool createMissingDirecto
 	if (!RegisterStaticDevices(*_system))
 	{
 		errorMessage = "one or more statically linked devices failed to register";
+		return false;
+	}
+
+	// The extension half of the same plugin scan. This has to happen before any module is
+	// loaded, not lazily when a ROM is first requested: a module which names a global
+	// extension is rejected outright if that extension is not registered.
+	if (!RegisterStaticExtensions(*_system))
+	{
+		errorMessage = "one or more statically linked extensions failed to register";
 		return false;
 	}
 

@@ -12,6 +12,7 @@
 #include "HeadlessHost.h"
 #include "HeadlessHostConfig.h"
 #include "StaticDeviceRegistry.h"
+#include "StaticExtensionRegistry.h"
 #include "System.h"
 #include "DataConversion/DataConversion.pkg"
 #include "WindowsSupport/WindowsSupport.pkg"
@@ -37,6 +38,9 @@ void PrintUsage()
 	std::wcerr << L"Usage: exodus-probe [options] <module.xml>\n"
 	              L"\n"
 	              L"Options:\n"
+	              L"  --rom <file>       Cartridge image to load into the module before running. Requires\n"
+	              L"                     a Mega Drive system module, since the generated cartridge module\n"
+	              L"                     plugs into its cartridge port\n"
 	              L"  --frames <n>       Number of frames to run after the module loads (default 10)\n"
 	              L"  --frame-ns <n>     Length of one frame in emulated nanoseconds (default 16688127)\n"
 	              L"  --base-path <dir>  Directory relative preference paths resolve against (default: working directory)\n"
@@ -63,6 +67,7 @@ struct Options
 	{ }
 
 	std::wstring modulePath;
+	std::wstring romPath;
 	std::wstring basePath;
 	unsigned int frameCount;
 	double frameTimeInNanoseconds;
@@ -147,6 +152,7 @@ bool ParseOptions(int argc, char** argv, Options& options)
 	{
 		std::string argument = argv[i];
 		bool argumentTakesValue = (argument == "--frames") || (argument == "--frame-ns") || (argument == "--base-path")
+		                       || (argument == "--rom")
 		                       || (argument == "--trace-dump") || (argument == "--trace-device") || (argument == "--trace-length");
 		if (argumentTakesValue && ((i + 1) >= argc))
 		{
@@ -170,6 +176,10 @@ bool ParseOptions(int argc, char** argv, Options& options)
 		else if (argument == "--base-path")
 		{
 			options.basePath = ToWide(argv[++i]);
+		}
+		else if (argument == "--rom")
+		{
+			options.romPath = ToWide(argv[++i]);
 		}
 		else if (argument == "--throttle")
 		{
@@ -291,12 +301,36 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
+	// Register the extensions, for the same reason. A module which names a global extension
+	// is rejected outright if that extension is not registered, so this has to happen before
+	// any module is loaded rather than only when --rom is given.
+	if (!RegisterStaticExtensions(system))
+	{
+		std::wcerr << L"exodus-probe: one or more statically linked extensions failed to register\n";
+		ReportEventLog(system);
+		return 1;
+	}
+
 	// Load the module
 	if (!host.LoadModuleFromFile(options.modulePath))
 	{
 		std::wcerr << L"exodus-probe: failed to load module\n";
 		ReportEventLog(system);
 		return 1;
+	}
+
+	// Load the cartridge, if one was given. This generates a module definition for the ROM
+	// and loads it into the system's cartridge port, so it has to follow the system module.
+	if (!options.romPath.empty())
+	{
+		std::wstring romErrorMessage;
+		if (!LoadROMFileIntoSystem(system, options.romPath, romErrorMessage))
+		{
+			std::wcerr << L"exodus-probe: " << romErrorMessage << L'\n';
+			ReportEventLog(system);
+			return 1;
+		}
+		std::wcout << L"  rom:       " << options.romPath << L'\n';
 	}
 
 	std::list<unsigned int> loadedModuleIDs = system.GetLoadedModuleIDs();

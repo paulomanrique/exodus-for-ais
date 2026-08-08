@@ -254,6 +254,22 @@ exodus_static_library(MD1600IO "Devices/MD1600IO"
     MDControl6.cpp
 )
 
+# Extensions.
+#
+# Extensions/ as a whole is not in this build, because every *Menus project under it is
+# Win32 GUI code with no headless meaning. MDExtensions is the exception: it contains
+# MegaDriveROMLoader, which is what turns a cartridge image into a loadable module
+# definition, and without which no ROM-capable module can even be constructed. Its only
+# Win32 dependency was the interactive file dialog and the message boxes, both of which are
+# now compiled out on non-Windows targets.
+#
+# FileOpenMenuHandler.cpp is deliberately absent: it is purely the File menu entry that
+# calls into the loader, and the loader is reached through LoadROMFileFromPath here instead.
+exodus_static_library(MDExtensions "Extensions/MDExtensions"
+    interface.cpp
+    MegaDriveROMLoader.cpp
+)
+
 # Headless system core. System_Wnd.cpp is an unconditional ClCompile item in
 # System.vcxproj, so it remains in the derived source list for the porting work.
 exodus_static_library(System "System"
@@ -305,6 +321,11 @@ target_link_libraries(YM2612 PUBLIC Device GenericAccess Stream)
 target_link_libraries(SN76489 PUBLIC Device GenericAccess Stream)
 target_link_libraries(Memory PUBLIC Device)
 target_link_libraries(MD1600IO PUBLIC Device)
+target_link_libraries(MDExtensions PUBLIC
+    Extension ExtensionInterface HierarchicalStorage Stream DataConversion)
+# So that the static extension registry can include "MDExtensions/MegaDriveROMLoader.h" the
+# same way the device registry includes "M68000/M68000.h".
+target_include_directories(MDExtensions PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Extensions")
 target_link_libraries(System PUBLIC
     DeviceInterface ExtensionInterface HierarchicalStorage Image Stream)
 
@@ -337,6 +358,7 @@ set(EXODUS_CORE_LIBRARIES
     SN76489
     Memory
     MD1600IO
+    MDExtensions
     System
 )
 

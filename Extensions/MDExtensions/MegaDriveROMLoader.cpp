@@ -292,7 +292,22 @@ bool MegaDriveROMLoader::BuildROMFileModuleFromFile(const std::wstring& filePath
 	node.CreateChild(L"System.ImportConnector").CreateAttribute(L"ConnectorClassName", L"CartridgePort").CreateAttribute(L"ConnectorInstanceName", L"Cartridge Port");
 	node.CreateChild(L"System.ImportBusInterface").CreateAttribute(L"ConnectorInstanceName", L"Cartridge Port").CreateAttribute(L"BusInterfaceName", L"BusInterface").CreateAttribute(L"ImportName", L"BusInterface");
 	node.CreateChild(L"System.ImportSystemLine").CreateAttribute(L"ConnectorInstanceName", L"Cartridge Port").CreateAttribute(L"SystemLineName", L"CART").CreateAttribute(L"ImportName", L"CART");
-	node.CreateChild(L"Device").CreateAttribute(L"DeviceName", L"ROM16").CreateAttribute(L"InstanceName", L"ROM").CreateAttribute(L"BinaryDataPresent", true).CreateAttribute(L"SeparateBinaryData", true).SetData(filePath);
+	// The ROM device node points at the cartridge image as separate binary data, rather than
+	// carrying it inline, so that a multi-megabyte cartridge is not hex-encoded into the
+	// generated XML.
+	//
+	// Note that this says so through the node's own binary data state rather than by creating
+	// BinaryDataPresent and SeparateBinaryData attributes by hand, which is what this used to
+	// do and is why a generated module could not be loaded back. The save path emits those two
+	// attribute names from the node state and skips any same-named entries in the attribute
+	// list, so hand-created ones were silently dropped and the module came back out declaring
+	// a ROM16 with neither an entry count nor any data, which fails to construct. Setting the
+	// state is also how ExodusSDK/Processor writes separate binary data, so this is now the
+	// one idiom rather than two. The emitted XML is unchanged.
+	IHierarchicalStorageNode& romDeviceNode = node.CreateChild(L"Device").CreateAttribute(L"DeviceName", L"ROM16").CreateAttribute(L"InstanceName", L"ROM");
+	romDeviceNode.SetBinaryDataPresent(true);
+	romDeviceNode.SetInlineBinaryDataEnabled(false);
+	romDeviceNode.SetBinaryDataBufferName(filePath);
 	if (sramPresent)
 	{
 		IHierarchicalStorageNode& ramDeviceNode = node.CreateChild(L"Device").CreateAttribute(L"DeviceName", L"RAM8").CreateAttribute(L"InstanceName", L"SRAM").CreateAttributeHex(L"MemoryEntryCount", sramByteSize, 0).CreateAttribute(L"RepeatData", true).CreateAttribute(L"PersistentData", true);

@@ -145,6 +145,19 @@ bool DisassemblyGraph::Build(IProcessor& processor, std::string& errorMessage)
 	_byteBitCount = processor.GetByteBitCount();
 	_pcWidth = processor.GetPCWidth();
 	_pcMask = processor.GetPCMask();
+	// A zero PC mask cannot be meant literally: it would say the program counter has no
+	// bits at all, and every resolved jump table target would be reported as address zero.
+	// It is what the 68000 returns, because Processor::GetPCMask computes
+	// (1 << GetPCWidth()) - 1, and a 32-bit PC shifts a 32-bit int by its own width. Only
+	// the mask is wrong, not the width, so a full width mask is substituted here.
+	//
+	// This is deliberately not fixed at its source. That is ExodusSDK/Processor, which this
+	// work is not permitted to change, and every processor with a PC narrower than an int -
+	// the Z80 among them - gets a correct mask from it today.
+	if (_pcMask == 0)
+	{
+		_pcMask = 0xFFFFFFFFu;
+	}
 	_addressBusMask = processor.GetAddressBusMask();
 
 	_recordedItemCount = processor.GetActiveDisassemblyRecordedItemCount();

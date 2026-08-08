@@ -291,11 +291,87 @@ def check_mcp(daemon, checker, rom_path):
         mnemonics = [line.get("mnemonic") for line in disassembly.get("instructions", [])]
         checker.equal(mnemonics, ["MOVE", "LEA", "LEA"], "the cartridge disassembles as it was assembled")
 
+        check_active_disassembly(client, checker)
+
         client.call_ok(checker, "session.shutdown")
     except Failure as error:
         checker.check(False, "the MCP session ran to completion", str(error))
     finally:
         client.close()
+
+
+# ------------------------------------------------------------------ stage 4
+def check_active_disassembly(client, checker):
+    """Active Disassembly against the structures the cartridge was built to have.
+
+    This is the first time that analysis has run against anything but a
+    zero-filled address space, because with no cartridge the CPU never reads a
+    data table and never takes a computed jump. The jump table and the data
+    table exist in this ROM specifically to give it something to find.
+    """
+    print("-- Active Disassembly over the cartridge")
+    # Back to power-on first, so that recording covers the initialization block
+    # as well as the loop. Those instructions run once, at reset, and would
+    # otherwise be missing from an analysis started after the machine had run.
+    client.call_ok(checker, "session.reset")
+    client.call_ok(checker, "disasm.configure", {
+        "device": "Main 68000",
+        "detect_offsets": True,
+        "detect_jump_tables": True,
+        "detect_data": True,
+        "detect_data_arrays": True,
+        "label_substitution": True,
+        "minimum_array_entry_count": 3,
+    })
+    client.call_ok(checker, "disasm.start", {"device": "Main 68000", "clear": True})
+    client.call_ok(checker, "run.step_frames", {"frames": 1})
+    client.call_ok(checker, "disasm.stop", {"device": "Main 68000"})
+    client.call_ok(checker, "disasm.analyze", {"device": "Main 68000"})
+
+    export = client.call_ok(checker, "disasm.export", {
+        "device": "Main 68000", "format": "json", "max_regions": 512,
+    })
+
+    regions = export.get("regions", [])
+    code_starts = {region["start"] for region in regions if region["kind"] == "code"}
+    checker.equal(
+        sorted(code_starts), sorted(EXPECTED_ADDRESSES),
+        "every executed instruction is recovered as code, and nothing else is",
+    )
+
+    # The data table, indexed through MOVE.B (A6,D0.W),D1. Only the four entries
+    # the program actually touches are observed, which is exactly right for
+    # execution-guided analysis: the rest was never read.
+    arrays = [region for region in regions if region["kind"] == "array"]
+    checker.equal(len(arrays), 1, "one data array is recovered")
+    if arrays:
+        array = arrays[0]
+        checker.equal(array["start"], 0x300, "the data array is the table at 0x300")
+        checker.equal(array["entry_size"], 1, "the data array is recovered as bytes")
+        checker.equal(array["entry_count"], 4, "the four entries the program indexed are recovered")
+
+    tables = {table["start"]: table for table in export.get("jump_tables", [])}
+    checker.check(0x280 in tables, "the jump table at 0x280 is recovered", str(sorted(tables)))
+    if 0x280 in tables:
+        table = tables[0x280]
+        checker.equal(table["entry_count"], 4, "the jump table has four entries")
+        checker.equal(table["entry_size"], 2, "the jump table entries are words")
+        checker.equal(table["relative"], True, "the jump table is recognised as holding relative offsets")
+        checker.equal(table["base_address"], 0x280, "the offsets are resolved against the table's own base")
+        checker.equal(
+            [target["target"] for target in table["targets"]],
+            [0x400, 0x420, 0x440, 0x460],
+            "every jump table entry resolves to the handler it dispatches to",
+        )
+        checker.equal(table["targets_in_code"], 4, "all four targets are classified as code")
+
+    # The 68000's reset vectors are read as a pair of longwords at address zero,
+    # so the analysis sees them as a two-entry absolute table. The second entry
+    # is the entry point, which is a genuine code target.
+    if 0x000 in tables:
+        vectors = tables[0x000]
+        targets = [target["target"] for target in vectors["targets"]]
+        checker.equal(targets, [0x00FFFE00, 0x200], "the reset vectors resolve to the initial SSP and PC")
 
 
 def main():

@@ -53,6 +53,11 @@ public:
 	Json(bool value);
 	Json(int value);
 	Json(unsigned int value);
+	// long and unsigned long are spelled out separately from long long so that a size_t,
+	// which is unsigned long here, converts without ambiguity. Sizes and counts are passed
+	// to Set constantly, and requiring a cast at every call site would be noise.
+	Json(long value);
+	Json(unsigned long value);
 	Json(long long value);
 	Json(unsigned long long value);
 	Json(double value);

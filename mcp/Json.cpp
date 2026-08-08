@@ -473,6 +473,16 @@ Json::Json(unsigned int value)
 { }
 
 //----------------------------------------------------------------------------------------------------------------------
+Json::Json(long value)
+:_type(Type::Integer), _boolValue(false), _integerValue((long long)value), _realValue(0.0)
+{ }
+
+//----------------------------------------------------------------------------------------------------------------------
+Json::Json(unsigned long value)
+:_type(Type::Integer), _boolValue(false), _integerValue((long long)value), _realValue(0.0)
+{ }
+
+//----------------------------------------------------------------------------------------------------------------------
 Json::Json(long long value)
 :_type(Type::Integer), _boolValue(false), _integerValue(value), _realValue(0.0)
 { }

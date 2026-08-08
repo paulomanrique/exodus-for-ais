@@ -98,6 +98,7 @@ breakpoints can be toggled from the disassembly view.
 disassembly is optionally linked to the code coverage data, and ensures opcodes which are
 actually executed are disassembled correctly.
 \*--------------------------------------------------------------------------------------------------------------------*/
+#include <cstdint>
 #include "IProcessor.h"
 #ifndef __PROCESSOR_H__
 #define __PROCESSOR_H__

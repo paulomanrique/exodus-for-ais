@@ -216,7 +216,11 @@ unsigned int Processor::GetDataBusCharWidth() const
 //----------------------------------------------------------------------------------------------------------------------
 unsigned int Processor::GetPCMask() const
 {
-	return ((1 << GetPCWidth()) - 1);
+	// Note that shifting a 32-bit value by 32 is undefined behaviour rather than zero, and
+	// that is exactly the case the 68000 hits: its PC width is 32. The shift has to be done
+	// in a wider type and narrowed afterwards. Before this, GetPCMask returned 0 for every
+	// 32-bit program counter, which silently broke anything masking an address with it.
+	return (unsigned int)(((uint64_t)1 << GetPCWidth()) - 1);
 }
 
 //----------------------------------------------------------------------------------------------------------------------

@@ -160,6 +160,51 @@ bool Session::LoadModule(const std::wstring& modulePath, std::string& errorMessa
 }
 
 //----------------------------------------------------------------------------------------------------------------------
+bool Session::LoadROM(const std::wstring& romFilePath, std::string& errorMessage)
+{
+	if (!_moduleLoaded)
+	{
+		errorMessage = "no module is loaded; call session.load_module with a Mega Drive system module such as \"Data/Modules/Sega Mega Drive 1600.xml\" before loading a cartridge into it";
+		return false;
+	}
+	// Loading a cartridge tears the machine down and brings it back up, so it is gated on
+	// the same stopped state as everything else that touches device state, rather than
+	// silently stopping a run the caller was in the middle of measuring.
+	if (!RequireStopped(errorMessage))
+	{
+		return false;
+	}
+
+	std::wstring romErrorMessage;
+	if (!LoadROMFileIntoSystem(*_system, romFilePath, romErrorMessage))
+	{
+		errorMessage = ToUtf8(romErrorMessage);
+		return false;
+	}
+
+	// The cartridge brought new devices with it, and may have displaced an older cartridge.
+	// Reindex before touching a device pointer, since a displaced module's devices are gone.
+	RefreshDeviceIndex();
+
+	// Same reasoning as the tail of LoadModule, and for the same flag: the ROM loader calls
+	// FlagInitialize before loading the generated module, and nothing in this process ever
+	// consumes that flag except the top of ExecuteDeviceStep, which would silently revert a
+	// client's first write. Initialize explicitly, burn the flag with one device step, then
+	// initialize again to undo what that step disturbed.
+	_system->Initialize();
+	if (!_devices.empty())
+	{
+		_system->ExecuteDeviceStep(_devices.front().device);
+		_system->Initialize();
+	}
+
+	// The 68000 fetches its reset vector out of the cartridge, so the machine that exists
+	// now is a different one from a clock's point of view. Time restarts.
+	_emulatedTimeInNanoseconds = 0.0;
+	return true;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
 bool Session::Reset(std::string& errorMessage)
 {
 	if (!_moduleLoaded)
@@ -355,6 +400,63 @@ void Session::BuildDeviceIndex()
 		entry.displayName = displayName;
 
 		_devices.push_back(entry);
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+void Session::RefreshDeviceIndex()
+{
+	// Note which devices were known before, so that handles can be kept for the ones which
+	// are still here and released for the ones which are not. This is what makes loading a
+	// cartridge into a live session non-destructive to a client's handles, unlike loading a
+	// module, which replaces the whole machine.
+	std::vector<DeviceEntry> previousDevices = _devices;
+
+	_devices.clear();
+	std::list<IDevice*> loadedDevices = _system->GetLoadedDevices();
+	for (IDevice* device : loadedDevices)
+	{
+		DeviceEntry entry;
+		// FindHandle returns the handle already issued for this pointer, if there is one.
+		// Only a genuinely new device gets a new handle.
+		entry.handle = _deviceHandles.FindHandle(device);
+		if (entry.handle.empty())
+		{
+			entry.handle = _deviceHandles.Add(device);
+		}
+		entry.device = device;
+		entry.processor = dynamic_cast<IProcessor*>(device);
+		entry.instanceName = device->GetDeviceInstanceName();
+		entry.className = device->GetDeviceClassName();
+		entry.moduleID = device->GetDeviceModuleID();
+
+		std::wstring displayName;
+		if (!_system->GetFullyQualifiedDeviceDisplayName(device, displayName))
+		{
+			displayName = entry.instanceName;
+		}
+		entry.displayName = displayName;
+
+		_devices.push_back(entry);
+	}
+
+	// Release the handles of devices which are no longer loaded. Their objects have been
+	// destroyed, so a handle that still resolved would hand a client a dangling pointer.
+	for (const DeviceEntry& previousEntry : previousDevices)
+	{
+		bool stillLoaded = false;
+		for (const DeviceEntry& currentEntry : _devices)
+		{
+			if (currentEntry.handle == previousEntry.handle)
+			{
+				stillLoaded = true;
+				break;
+			}
+		}
+		if (!stillLoaded)
+		{
+			_deviceHandles.Release(previousEntry.handle);
+		}
 	}
 }
 

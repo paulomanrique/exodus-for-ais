@@ -98,6 +98,16 @@ public:
 	// Loads a module and brings every device to its power on state. Any module already
 	// loaded is unloaded first, which invalidates every outstanding handle.
 	bool LoadModule(const std::wstring& modulePath, std::string& errorMessage);
+	// Loads a cartridge image into the currently loaded module. The ROM loader extension
+	// generates a module definition for the image and loads it into the system's cartridge
+	// port, so a Mega Drive system module has to be loaded first; loading a ROM into an
+	// empty session fails rather than guessing which system was meant.
+	//
+	// This brings the whole machine back to its power-on state, since the new cartridge is
+	// what the 68000 fetches its reset vector from. Emulated time restarts at zero.
+	// Existing device handles are kept for every device that is still loaded, so a handle
+	// obtained before the ROM went in still resolves afterwards.
+	bool LoadROM(const std::wstring& romFilePath, std::string& errorMessage);
 	// Returns every device to its power on state, leaving the module loaded. Device
 	// handles survive, because the devices do; breakpoint and watchpoint handles survive
 	// too, because the core does not destroy them on initialize.
@@ -168,6 +178,11 @@ public:
 private:
 	// Builds the device index after a module load.
 	void BuildDeviceIndex();
+	// Rebuilds the device index in place, after a module has been added to or removed from
+	// an already loaded system. Unlike BuildDeviceIndex this reuses the handle already
+	// issued for any device that is still present, and releases the handles of devices that
+	// have gone, so a client's existing handles survive an operation that only adds devices.
+	void RefreshDeviceIndex();
 	// Invalidates every handle table. Called whenever the objects the handles refer to
 	// cease to exist.
 	void ClearHandles();

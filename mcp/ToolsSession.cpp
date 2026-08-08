@@ -2,6 +2,7 @@
 #include "TextCodec.h"
 #include "System.h"
 #include "Processor/Processor.pkg"
+#include <algorithm>
 #include <cstdio>
 
 namespace ExodusMcp {
@@ -115,6 +116,62 @@ Json LoadModule(Session& session, const Json& arguments, std::string& errorMessa
 	result.Set("device_count", (unsigned int)session.GetDevices().size());
 	result.Set("processor_count", processorCount);
 	result.Set("devices", devices);
+	result.Set("run", DescribeRunState(session));
+	ToolSupport::AttachEventLog(session, result);
+	return result;
+}
+
+//----------------------------------------------------------------------------------------------------------------------
+// session.load_rom
+//----------------------------------------------------------------------------------------------------------------------
+Json LoadROM(Session& session, const Json& arguments, std::string& errorMessage)
+{
+	Json result = Json::MakeObject();
+
+	std::string romPath;
+	if (!Args::RequireString(arguments, "path", romPath, errorMessage))
+	{
+		return result;
+	}
+
+	// The devices present before the load, so the response can name the ones the cartridge
+	// brought with it rather than making the caller diff two device lists by hand.
+	std::vector<std::string> previousHandles;
+	for (const Session::DeviceEntry& deviceEntry : session.GetDevices())
+	{
+		previousHandles.push_back(deviceEntry.handle);
+	}
+
+	if (!session.LoadROM(FromUtf8(romPath), errorMessage))
+	{
+		// The loader reports the specifics only through the event log, so it is attached here
+		// rather than being lost. This is where a bad header or an unreadable file is named.
+		ToolSupport::AttachEventLog(session, result);
+		return result;
+	}
+
+	result.Set("path", romPath);
+
+	Json devices = Json::MakeArray();
+	Json addedDevices = Json::MakeArray();
+	for (const Session::DeviceEntry& deviceEntry : session.GetDevices())
+	{
+		Json device = ToolSupport::DescribeDevice(deviceEntry);
+		devices.Push(device);
+		if (std::find(previousHandles.begin(), previousHandles.end(), deviceEntry.handle) == previousHandles.end())
+		{
+			addedDevices.Push(device);
+		}
+	}
+	result.Set("device_count", (unsigned int)session.GetDevices().size());
+	result.Set("devices", devices);
+	result.Set("added_devices", addedDevices);
+	// Handles issued before the cartridge went in still refer to devices which are still
+	// loaded, so they keep working. Saying so saves a caller a defensive session.info.
+	result.Set("handles_invalidated", false);
+	// The 68000 takes its reset vector from the cartridge, so the machine has been returned
+	// to power-on and the clock restarted. A caller who had already stepped needs to know.
+	result.Set("system_reinitialized", true);
 	result.Set("run", DescribeRunState(session));
 	ToolSupport::AttachEventLog(session, result);
 	return result;
@@ -344,12 +401,32 @@ void RegisterSessionTools(ToolRegistry& registry)
 		Json schema = Schema::Object();
 		Schema::Property(schema, "path", "string",
 			"Path to the module XML to load, for example \"Data/Modules/Sega Mega Drive 1600.xml\". "
-			"Relative paths resolve against the daemon's working directory. Note that modules referencing "
-			"MegaDriveROMLoader will fail, because Extensions/ is not part of this build.", true);
+			"Relative paths resolve against the daemon's working directory.", true);
 		registry.Add("session.load_module",
 			"Load a system module and bring every device to its power-on state. Unloads anything already "
-			"loaded first, which invalidates every previously issued handle. Returns the devices that came up.",
+			"loaded first, which invalidates every previously issued handle. Returns the devices that came up. "
+			"This loads a machine, not a game: use session.load_rom to put a cartridge in it.",
 			schema, &LoadModule);
+	}
+	{
+		Json schema = Schema::Object();
+		Schema::Property(schema, "path", "string",
+			"Path to the cartridge image, for example \"/path/to/game.bin\". A raw Mega Drive ROM dump, "
+			"with the standard header at 0x100; .bin, .gen and .md dumps are all the same format. Relative "
+			"paths resolve against the daemon's working directory, and a file inside a ZIP archive can be "
+			"named as \"archive.zip|game.bin\". The file must be at least 0x200 bytes, since the header "
+			"occupies 0x100 to 0x200.", true);
+		registry.Add("session.load_rom",
+			"Load a cartridge into the currently loaded system, the way inserting one would. A system module "
+			"must already be loaded with session.load_module, because the cartridge is plugged into that "
+			"system's cartridge port; loading a ROM into an empty session fails. The ROM's header is read to "
+			"size the cartridge, detect backup RAM and select the system region, and the resulting cartridge "
+			"is added to the machine. "
+			"This returns the whole system to its power-on state and restarts emulated time, because the 68000 "
+			"fetches its reset vector out of the cartridge - so load the ROM before setting breakpoints or "
+			"writing memory, not after. Device handles issued earlier stay valid. Requires the emulator to be "
+			"stopped; call run.stop first if it is running.",
+			schema, &LoadROM);
 	}
 	{
 		registry.Add("session.info",

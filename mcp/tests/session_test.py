@@ -491,6 +491,15 @@ def run_session(client, checker, options):
     checker.equal(d0.get("value"), 0x42,
                   "MOVEQ #$42,D0 executed and left 0x42 in D0")
 
+    # That block deliberately parked the PC in work RAM at 0xFF01xx, and the CPU will go on
+    # executing there. Everything below depends on the processor running its normal path
+    # through low memory: a breakpoint or a disassembly recording range chosen around where
+    # the CPU "should" be would otherwise never see an instruction, and would look like a
+    # dead feature rather than a misaimed test. So put the machine back to power-on and let
+    # it get going again before continuing.
+    client.call_ok(checker, "session.reset")
+    client.call_ok(checker, "run.step_frames", {"frames": 2})
+
     # ---------------------------------------------------------------------- disassembly
     print("-- cpu.disassemble")
     disassembly = client.call_ok(checker, "cpu.disassemble",
@@ -543,22 +552,36 @@ def run_session(client, checker, options):
         "breakpoint.create", {"device": "Main 68000", "address": "0x300", "condition": "nonsense"})
     checker.check(is_error, "an unrecognized breakpoint condition is rejected")
 
+    # A range breakpoint has to be aimed at code that actually runs, so the bounds are
+    # derived from where the processor is right now rather than hardcoded. With no ROM
+    # loaded the 68000 walks forward through zero-filled memory, so a window starting just
+    # below the current PC is certain to be crossed within a frame.
+    live_pc = next(
+        (p["pc"] for p in client.call_ok(checker, "run.status").get("processors", [])
+         if p["instance_name"] == "Main 68000"),
+        None,
+    )
+    checker.check(live_pc is not None, "the 68000's PC is available for aiming a breakpoint")
+    window_start = max(0, live_pc - 0x20)
+    window_end = live_pc + 0x2000
+
     ranged = client.call_ok(checker, "breakpoint.create", {
-        "device": "Main 68000", "address": "0x300", "address_end": "0x400",
+        "device": "Main 68000", "address": window_start, "address_end": window_end,
         "condition": "greater_and_less", "break": False, "log": False,
     })
     checker.equal(ranged.get("condition"), "greater_and_less", "a range breakpoint records its condition")
-    checker.equal(ranged.get("address_end"), 0x400, "a range breakpoint records its upper bound")
+    checker.equal(ranged.get("address_end"), window_end, "a range breakpoint records its upper bound")
     checker.check(ranged.get("break") is False, "a non-breaking breakpoint records that it will not break")
 
     # A breakpoint that does not break still counts hits, which is what makes it useful for
-    # profiling how often a region runs.
+    # profiling how often a region runs. This also proves the emulator evaluates breakpoints
+    # per instruction during a step, rather than only on an explicit break.
     client.call_ok(checker, "run.step_frames", {"frames": 1})
     listed = client.call_ok(checker, "breakpoint.list")
     ranged_now = next((b for b in listed["breakpoints"] if b["handle"] == ranged["handle"]), {})
     checker.check(ranged_now.get("hit_count", 0) > 0,
                   "a non-breaking breakpoint over executed code counted hits",
-                  f"hit_count={ranged_now.get('hit_count')}")
+                  f"hit_count={ranged_now.get('hit_count')} window={window_start:#x}..{window_end:#x} pc={live_pc:#x}")
 
     deleted = client.call_ok(checker, "breakpoint.delete", {"handle": breakpoint_handle})
     checker.check(deleted.get("deleted") is True, "breakpoint.delete reports success")
@@ -694,6 +717,13 @@ def run_session(client, checker, options):
 
     # ------------------------------------------------------------- active disassembly
     print("-- disasm.* (Active Disassembly, end to end)")
+    # This is the section the whole project exists for, so it starts from a known machine
+    # rather than inheriting one that every preceding section has been stepping. After a
+    # reset the 68000 begins at the reset vector and, with no ROM loaded, walks forward
+    # through zero-filled memory at roughly 0x9000 of address space per frame. The recording
+    # range below is chosen to comfortably contain the frames this section runs.
+    client.call_ok(checker, "session.reset")
+
     # The Z80 does not implement active disassembly, and the daemon must say so plainly
     # rather than failing obscurely later.
     structured, is_error = client.call_tool("disasm.status", {"device": "Z80"})
@@ -793,6 +823,50 @@ def run_session(client, checker, options):
     checker.check(totals.get("regions", 0) >= len(regions),
                   "the totals block agrees with the returned regions")
 
+    # An exact cross-check of the parser against the SDK's own counters. The counts in the
+    # analysis block come from IProcessor's GetActiveDisassemblyAnalysis*EntryCount methods,
+    # while the regions come from parsing the text export. If the parser dropped or
+    # duplicated a single entry these would disagree, so this is the assertion that says the
+    # graph really is the analysis and not an approximation of it.
+    analysis_counts = exported.get("analysis", {}).get("counts", {})
+    expected_regions = sum(
+        analysis_counts.get(key, 0)
+        for key in ("code", "predicted_code", "offset", "predicted_offset", "data", "predicted_data")
+    )
+    checker.equal(totals.get("regions"), expected_regions,
+                  "the parsed region count exactly matches the SDK's own entry counters")
+
+    # Every region must fall inside the range that was analyzed.
+    analysis_start = exported.get("analysis", {}).get("start", 0)
+    analysis_end = exported.get("analysis", {}).get("end", 0)
+    checker.check(
+        all(analysis_start <= r["start"] < analysis_end for r in regions),
+        "every region lies inside the analyzed range",
+        f"range={analysis_start:#x}..{analysis_end:#x}",
+    )
+
+    # COVERAGE GAP, recorded deliberately rather than left silent.
+    #
+    # This module has no game ROM, so the 68000 executes zero-filled memory and never reads
+    # a data table, follows an offset, or branches through a jump table. The analysis
+    # therefore produces code entries only, and the offset, data, array, label and
+    # jump-table paths through both the SDK's analysis and this daemon's graph builder are
+    # NOT exercised by this run. The assertions below pin that down, so that if a ROM is
+    # ever loaded here and those sections start being populated, this check fails and
+    # whoever changed it is forced to extend the coverage above rather than silently
+    # gaining untested output.
+    unexercised = {
+        "offset": analysis_counts.get("offset", 0) + analysis_counts.get("predicted_offset", 0),
+        "data": analysis_counts.get("data", 0) + analysis_counts.get("predicted_data", 0),
+        "label": analysis_counts.get("label", 0) + analysis_counts.get("predicted_label", 0),
+        "jump_tables": len(exported.get("jump_tables", [])),
+    }
+    checker.check(
+        all(count == 0 for count in unexercised.values()),
+        "the offset/data/label/jump-table paths are known-unexercised with no ROM loaded",
+        f"got {unexercised}; if this now has content, extend the assertions to cover it",
+    )
+
     # Any jump table must carry resolved targets, not just entry addresses.
     for table in exported.get("jump_tables", []):
         checker.check(table.get("entry_count", 0) >= 2, "a jump table has at least two entries")
@@ -834,11 +908,32 @@ def run_session(client, checker, options):
         checker.equal(on_disk.get("schema"), "exodus.disassembly/1", "the written JSON parses and declares its schema")
         # Writing to a file lifts the region cap, so the file must have at least as many
         # regions as the capped inline response.
+        file_regions = on_disk.get("regions", [])
         checker.check(
-            len(on_disk.get("regions", [])) >= len(regions),
+            len(file_regions) >= len(regions),
             "the file export is not capped",
-            f"file={len(on_disk.get('regions', []))} inline={len(regions)}",
+            f"file={len(file_regions)} inline={len(regions)}",
         )
+        checker.equal(len(file_regions), on_disk.get("totals", {}).get("regions"),
+                      "the uncapped file export contains every region")
+
+        # These counts are checked against the file rather than the inline response because
+        # the inline one is deliberately capped, and a capped head of an address-sorted list
+        # says nothing about the totals.
+        #
+        # Both confidence levels have to be present and to mean what they say: observed
+        # entries are addresses the emulated CPU really executed, predicted ones were
+        # inferred by explore_code_paths following branches into code that never ran. A run
+        # producing only one of the two would not be exercising the analysis at all.
+        file_observed = [r for r in file_regions if r["confidence"] == "observed"]
+        file_predicted = [r for r in file_regions if r["confidence"] == "predicted"]
+        checker.check(len(file_predicted) > 0,
+                      "the analysis inferred code that never executed (explore_code_paths)",
+                      f"observed={len(file_observed)} predicted={len(file_predicted)}")
+        checker.equal(len(file_observed), analysis_counts.get("code"),
+                      "the observed region count matches the SDK's observed code counter")
+        checker.equal(len(file_predicted), analysis_counts.get("predicted_code"),
+                      "the predicted region count matches the SDK's predicted code counter")
 
     for export_format, extension in (("asm", "asm"), ("text", "txt"), ("idc", "idc")):
         path = os.path.join(export_dir, f"analysis.{extension}")

@@ -209,7 +209,9 @@ Json Server::HandleInitialize(const Json& params)
 	result.Set("serverInfo", serverInfo);
 	result.Set("instructions",
 		"Drives the Exodus cycle-accurate Sega Mega Drive emulator for analysis. "
-		"Call session.load_module first; everything else needs a loaded module. "
+		"Call session.load_module first; everything else needs a loaded module. That loads a machine, not a game: "
+		"to run a cartridge, follow it with session.load_rom, which returns the whole system to power-on, so do it "
+		"before setting breakpoints or writing memory. "
 		"The emulator is either stopped or free-running, and every tool that reads device state requires stopped, "
 		"because reading while it runs returns torn data. run.step_frames and run.step_device are synchronous and "
 		"always leave it stopped; run.start free-runs until run.stop or a breakpoint. "

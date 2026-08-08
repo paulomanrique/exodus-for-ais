@@ -374,3 +374,44 @@ target_include_directories(exodus-probe
 )
 target_link_libraries(exodus-probe PRIVATE ${EXODUS_CORE_LIBRARIES})
 
+
+# MCP daemon.
+#
+# Serves the emulation core's analysis tooling over the Model Context Protocol on stdio.
+# It reuses the same headless host as exodus-probe, so the host sources and the two
+# platform helpers below are listed again here rather than being factored into a shared
+# object library, which would mean restructuring the targets above.
+add_executable(exodus-mcpd
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Json.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/TextCodec.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Transport.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Server.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Session.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolRegistry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/Tools.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsSession.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsCpu.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsBreakpoint.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsTrace.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsDevice.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/ToolsDisasm.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/GenericAccessBridge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp/DisassemblyGraph.cpp"
+    # Shared with exodus-probe. See the comments on that target for why each is here.
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHost.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessHostConfig.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/HeadlessViewManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/host/StaticDeviceRegistry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Exodus/DeviceInfo.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/WindowsSupport/PathFunctions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/AudioStream/AudioStream.cpp"
+)
+target_include_directories(exodus-mcpd
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/mcp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/host"
+        "${CMAKE_CURRENT_SOURCE_DIR}/Exodus"
+        "${CMAKE_CURRENT_SOURCE_DIR}/System"
+)
+target_link_libraries(exodus-mcpd PRIVATE ${EXODUS_CORE_LIBRARIES})

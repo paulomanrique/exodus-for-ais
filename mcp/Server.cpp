@@ -1,4 +1,6 @@
 #include "Server.h"
+#include <vector>
+#include <algorithm>
 
 namespace ExodusMcp {
 
@@ -17,6 +19,84 @@ const int ErrorInternal = -32603;
 const char* ProtocolVersion = "2025-06-18";
 const char* ServerName = "exodus-mcpd";
 const char* ServerVersion = "0.1.0";
+
+// Levenshtein distance, capped: only used to decide whether a rejected argument name is
+// close enough to a real one to be worth suggesting.
+size_t EditDistance(const std::string& a, const std::string& b)
+{
+	std::vector<size_t> previous(b.size() + 1);
+	std::vector<size_t> current(b.size() + 1);
+	for (size_t j = 0; j <= b.size(); ++j) { previous[j] = j; }
+	for (size_t i = 1; i <= a.size(); ++i)
+	{
+		current[0] = i;
+		for (size_t j = 1; j <= b.size(); ++j)
+		{
+			size_t substitution = previous[j - 1] + ((a[i - 1] == b[j - 1])? 0: 1);
+			size_t deletion = previous[j] + 1;
+			size_t insertion = current[j - 1] + 1;
+			current[j] = std::min(substitution, std::min(deletion, insertion));
+		}
+		previous = current;
+	}
+	return previous[b.size()];
+}
+
+// Checks that every supplied argument is one the tool declares. Returns false and fills in
+// an actionable message otherwise.
+bool ValidateArgumentNames(const Tool& tool, const Json& arguments, std::string& errorMessage)
+{
+	const Json& properties = tool.inputSchema["properties"];
+	if (!properties.IsObject())
+	{
+		// A tool with no declared properties accepts nothing, but treat a missing schema as
+		// "unvalidatable" rather than "reject everything", so a schema bug cannot take a
+		// working tool offline.
+		return true;
+	}
+
+	std::vector<std::string> accepted;
+	for (const std::pair<std::string, Json>& property : properties.Members())
+	{
+		accepted.push_back(property.first);
+	}
+
+	for (const std::pair<std::string, Json>& argument : arguments.Members())
+	{
+		if (properties.Has(argument.first))
+		{
+			continue;
+		}
+
+		// Suggest the nearest declared name when one is close. "size" for "length" is not
+		// close by edit distance, so the list of accepted names carries that case.
+		std::string suggestion;
+		size_t bestDistance = 0;
+		for (const std::string& candidate : accepted)
+		{
+			size_t distance = EditDistance(argument.first, candidate);
+			if (suggestion.empty() || (distance < bestDistance))
+			{
+				suggestion = candidate;
+				bestDistance = distance;
+			}
+		}
+
+		errorMessage = "unknown argument \"" + argument.first + "\" for " + tool.name;
+		if (!suggestion.empty() && (bestDistance <= 2))
+		{
+			errorMessage += "; did you mean \"" + suggestion + "\"?";
+		}
+		errorMessage += ". Accepted: ";
+		for (size_t i = 0; i < accepted.size(); ++i)
+		{
+			errorMessage += (i > 0? ", ": "") + accepted[i];
+		}
+		errorMessage += ".";
+		return false;
+	}
+	return true;
+}
 
 } // namespace
 
@@ -270,8 +350,24 @@ bool Server::HandleToolsCall(const Json& params, Json& result, Json& error)
 		return false;
 	}
 
+	// Reject arguments the tool does not declare, rather than ignoring them.
+	//
+	// This matters more than it looks. Every argument reader here is "use it if present,
+	// otherwise take the default", so an argument named wrongly -- "size" where the schema
+	// says "length", or a plain typo -- used to be dropped silently and the tool ran with
+	// its default. The caller got a successful response containing the wrong thing, and
+	// found out much later somewhere unrelated. A caller that misnames an argument has a
+	// bug, and the only useful moment to say so is now.
+	// Reported as a tool error rather than a JSON-RPC one, matching how every other
+	// caller-fixable mistake here is reported -- an unresolvable device name, for instance.
+	// A protocol-level error reads to a client as a broken connection; this is a bad call,
+	// and the caller can fix it from the message.
 	std::string errorMessage;
-	Json toolResult = tool->handler(_session, arguments, errorMessage);
+	Json toolResult;
+	if (ValidateArgumentNames(*tool, arguments, errorMessage))
+	{
+		toolResult = tool->handler(_session, arguments, errorMessage);
+	}
 	bool toolFailed = !errorMessage.empty();
 
 	// The structured payload is the real answer. The text block carries the same value

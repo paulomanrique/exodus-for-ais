@@ -458,6 +458,33 @@ def run_session(client, checker, options):
     # the top of System::ExecuteDeviceStep, which reacts to it by re-initializing every
     # device first. Before Session::LoadModule was changed to consume that flag, this
     # sequence silently reverted every write and came back with D0 at its power-on value.
+    # An argument the tool does not declare must be rejected, not ignored.
+    #
+    # Regression test for a real defect found in use. Every argument reader is "use it if
+    # present, otherwise default", so a misnamed argument used to be dropped silently and
+    # the tool ran with its default: cpu.read_memory called with "size" instead of "length"
+    # returned the default 16 bytes and reported success. The caller found out much later,
+    # in an unrelated unpack. Silently answering a different question than the one asked is
+    # the single worst thing an analysis tool can do.
+    print("-- unknown arguments are rejected")
+    for bad_argument, expected_hint in (("size", None), ("lenght", "length")):
+        arguments = {"device": "Main 68000", "address": "0xFF0000", bad_argument: 64}
+        structured, is_error = client.call_tool("cpu.read_memory", arguments)
+        checker.check(is_error, f"cpu.read_memory rejects the undeclared argument {bad_argument!r}",
+                      f"got {structured}")
+        message = structured.get("error", "") if isinstance(structured, dict) else str(structured)
+        checker.check(bad_argument in message,
+                      f"the error names the offending argument {bad_argument!r}", message)
+        checker.check("length" in message,
+                      f"the error lists the accepted arguments for {bad_argument!r}", message)
+        if expected_hint is not None:
+            checker.check(f'did you mean "{expected_hint}"' in message,
+                          f"a near-miss suggests {expected_hint!r}", message)
+    # The valid call still works, so validation did not simply break the tool.
+    checker.equal(client.call_ok(checker, "cpu.read_memory",
+                                 {"device": "Main 68000", "address": "0xFF0000", "length": 64})["length"],
+                  64, "the correctly named argument is still honoured")
+
     print("-- execute an instruction from RAM")
     program_address = "0xFF0100"
     # 7042 = MOVEQ #$42,D0 ; 4E71 = NOP

@@ -126,6 +126,26 @@ bool Session::LoadModule(const std::wstring& modulePath, std::string& errorMessa
 	// system's own execution thread, which never runs here. ExecuteSystemStep does not
 	// check it either, so initializing explicitly is required rather than merely tidy.
 	_system->Initialize();
+
+	// Now disarm the pending initialize flag, which System::Initialize does not clear.
+	//
+	// This matters, and it is not tidiness. The flag is raised by the module load and is
+	// cleared in exactly one place: the top of System::ExecuteDeviceStep, which reacts to
+	// it by running a full InitializeInternal over every device before it steps. So a
+	// client that loads a module, writes a register or a block of memory, and then calls
+	// run.step_device has all of that silently reverted to power-on state by the step, with
+	// nothing reported. exodus-probe never meets this because it only ever calls
+	// ExecuteSystemStep, which does not test the flag.
+	//
+	// The flag is private to System and this work may not change System, so it is consumed
+	// here instead: one device step burns it, and the Initialize that follows puts every
+	// device back to the power-on state that step disturbed. What the client gets is a
+	// freshly initialized machine with no armed trap in it.
+	if (!_devices.empty())
+	{
+		_system->ExecuteDeviceStep(_devices.front().device);
+		_system->Initialize();
+	}
 	return true;
 }
 

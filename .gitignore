@@ -69,3 +69,6 @@ __pycache__/
 /Workspaces/
 /Captures/
 /Plugins/
+build-verify/
+build-windows/
+windows.trace

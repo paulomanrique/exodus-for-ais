@@ -100,8 +100,37 @@ same module produce byte-identical 18,941-record traces, and deliberately
 corrupting one record is caught with the correct divergence point and a non-zero
 exit.
 
-**The gate itself is NOT satisfied.** What exists so far proves the Linux build is
-deterministic against *itself*, which is necessary but says nothing about whether
-it matches Windows. That needs a reference dump captured from a Windows build on
-the same module for the same number of frames. Until then, no claim about
-emulation correctness on Linux should be made.
+**The gate is satisfied.** A reference dump captured from an MSVC build on Windows
+is byte-for-byte identical to the Linux dump — same SHA-256, not merely equivalent
+within a tolerance:
+
+```
+a89a94669a3d5cd42662c516870626c9ead67a7b92335ac50ee208b7afd3821d  windows.trace
+a89a94669a3d5cd42662c516870626c9ead67a7b92335ac50ee208b7afd3821d  linux.trace
+```
+
+```
+PASSED: 18941 records identical (cycle, address, disassembly, time within 1e-09)
+```
+
+Two compilers (MSVC 14.44 and clang), two operating systems, 18,941 68000
+instructions, agreeing on every field including the floating-point time column.
+Corrupting a single record in one dump is still caught at the correct divergence
+point with a non-zero exit, so the pass is not an artefact of the comparison tool.
+
+This confirms by measurement what was previously argued by inspection: the binary
+contains no FMA contraction, IEEE basic operations are exact, and the only
+transcendental calls sit in audio device construction rather than on any path this
+trace covers.
+
+## Reproducing the Windows side
+
+The Windows reference build is driven by `_windows_build.bat` and
+`_windows_capture.bat` at the repository root. They require Visual Studio Build
+Tools with the C++ workload; dependencies come from vcpkg via `vcpkg.json`, with a
+local port under `cmake/vcpkg-ports/expat` that builds Expat with `wchar_t`
+support, which the codebase requires and the stock port does not provide.
+
+The Windows-specific parts of `CMakeLists.txt` are confined to `if(WIN32)` blocks.
+No emulation logic differs between the two platforms — which is the point, and is
+what the identical hashes above verify.

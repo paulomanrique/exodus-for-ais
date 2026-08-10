@@ -1,12 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
 
+if(WIN32)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 project(ExodusCore LANGUAGES CXX)
 
-if(NOT CMAKE_GENERATOR MATCHES "Ninja")
+if(NOT WIN32 AND NOT CMAKE_GENERATOR MATCHES "Ninja")
     message(FATAL_ERROR "The Linux core build requires the Ninja generator")
 endif()
 
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+if(NOT WIN32 AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "The Linux core build requires clang++")
 endif()
 
@@ -15,17 +19,39 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if(WIN32)
+    add_compile_definitions(UNICODE _UNICODE)
+endif()
+
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
     set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release RelWithDebInfo MinSizeRel)
 endif()
 
-find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(EXPAT REQUIRED IMPORTED_TARGET expat)
-pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
-pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
-pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
+if(WIN32)
+    unset(EXPAT_LIBRARY CACHE)
+    unset(EXPAT_LIBRARY_DEBUG CACHE)
+    unset(EXPAT_LIBRARY_RELEASE CACHE)
+    find_package(EXPAT REQUIRED)
+    find_package(ZLIB REQUIRED)
+    find_package(PNG REQUIRED)
+    find_package(JPEG REQUIRED)
+    set(EXODUS_EXPAT_TARGET EXPAT::EXPAT)
+    set(EXODUS_ZLIB_TARGET ZLIB::ZLIB)
+    set(EXODUS_PNG_TARGET PNG::PNG)
+    set(EXODUS_JPEG_TARGET JPEG::JPEG)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(EXPAT REQUIRED IMPORTED_TARGET expat)
+    pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
+    pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
+    pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
+    set(EXODUS_EXPAT_TARGET PkgConfig::EXPAT)
+    set(EXODUS_ZLIB_TARGET PkgConfig::ZLIB)
+    set(EXODUS_PNG_TARGET PkgConfig::PNG)
+    set(EXODUS_JPEG_TARGET PkgConfig::JPEG)
+endif()
 
 set(EXODUS_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${EXODUS_GENERATED_DIR}")
@@ -269,6 +295,10 @@ exodus_static_library(MDExtensions "Extensions/MDExtensions"
     interface.cpp
     MegaDriveROMLoader.cpp
 )
+if(WIN32)
+    target_sources(MDExtensions PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/Extensions/MDExtensions/FileOpenMenuHandler.cpp")
+endif()
 
 # Headless system core. System_Wnd.cpp is an unconditional ClCompile item in
 # System.vcxproj, so it remains in the derived source list for the porting work.
@@ -289,15 +319,16 @@ exodus_static_library(System "System"
 # deliberately absent because those projects are outside the Linux core scope.
 target_link_libraries(Debug PUBLIC Stream ThreadLib ZIP DataConversion)
 target_link_libraries(Stream PUBLIC StreamInterface Debug)
-target_link_libraries(HierarchicalStorageInterface PUBLIC StreamInterface MarshalSupport)
+target_link_libraries(HierarchicalStorageInterface PUBLIC
+    StreamInterface MarshalSupport ${EXODUS_EXPAT_TARGET})
 target_link_libraries(HierarchicalStorage PUBLIC
-    HierarchicalStorageInterface Stream PkgConfig::EXPAT)
+    HierarchicalStorageInterface Stream ${EXODUS_EXPAT_TARGET})
 target_link_libraries(ImageInterface PUBLIC StreamInterface)
 target_link_libraries(Image PUBLIC
-    ImageInterface StreamInterface Debug Stream PkgConfig::PNG PkgConfig::JPEG)
+    ImageInterface StreamInterface Debug Stream ${EXODUS_PNG_TARGET} ${EXODUS_JPEG_TARGET})
 target_include_directories(Image BEFORE PUBLIC "${EXODUS_GENERATED_DIR}")
 target_link_libraries(ThreadLib PUBLIC Threads::Threads)
-target_link_libraries(ZIP PUBLIC StreamInterface Stream PkgConfig::ZLIB)
+target_link_libraries(ZIP PUBLIC StreamInterface Stream ${EXODUS_ZLIB_TARGET})
 
 target_link_libraries(DeviceInterface PUBLIC
     StreamInterface ImageInterface MarshalSupport HierarchicalStorageInterface
@@ -398,6 +429,12 @@ target_include_directories(exodus-probe
         "${CMAKE_CURRENT_SOURCE_DIR}/System"
 )
 target_link_libraries(exodus-probe PRIVATE ${EXODUS_CORE_LIBRARIES})
+if(WIN32)
+    target_sources(exodus-probe PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/Support Libraries/WindowsSupport/WindowFunctions.cpp")
+    target_link_libraries(exodus-probe PRIVATE
+        winmm version dwmapi opengl32 comctl32)
+endif()
 
 
 # MCP daemon.

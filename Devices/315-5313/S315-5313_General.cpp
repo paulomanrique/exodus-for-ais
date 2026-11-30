@@ -2233,6 +2233,18 @@ bool S315_5313::AdvanceProcessorState(unsigned int mclkCyclesTarget, bool stopAt
 			_screenModeRS0 = screenModeRS0New;
 			_screenModeRS1 = screenModeRS1New;
 
+			// Translate the counter between the two modes' encodings at the
+			// equivalent raster event. We have just advanced to the retiring
+			// mode's hblank set point; that raw value may not exist in the new
+			// mode's line (H40's 358 lies in the gap between H32 active scan
+			// end 295 and blanking resume 466), and advancing it under the new
+			// settings walks the invalid range. The corresponding position in
+			// the new mode is its own hblank set point. The render thread
+			// applies the same translation to _renderDigitalHCounterPos.
+			const HScanSettings& hscanSettingsNew = GetHScanSettings(_screenModeRS0, _screenModeRS1);
+			hcounterNew = hscanSettingsNew.hblankSetPoint;
+			_hcounter = hcounterNew;
+
 			// Now that we've processed this screen mode settings change, flag that no
 			// settings change is required.
 			hscanSettingsChanged = false;

@@ -294,11 +294,28 @@ void S315_5313::AdvanceRenderProcess(unsigned int mclkCyclesRemainingToAdvance)
 		if (_renderDigitalHCounterPos == hscanSettings->hblankSetPoint)
 		{
 			// Cache the new settings
+			bool screenModeRS0ActivePrevious = _renderDigitalScreenModeRS0Active;
+			bool screenModeRS1ActivePrevious = _renderDigitalScreenModeRS1Active;
 			_renderDigitalScreenModeRS0Active = RegGetRS0(accessTarget);
 			_renderDigitalScreenModeRS1Active = RegGetRS1(accessTarget);
 
 			// Latch updated screen mode settings
 			hscanSettings = &GetHScanSettings(_renderDigitalScreenModeRS0Active, _renderDigitalScreenModeRS1Active);
+
+			// When the horizontal mode changes at this point, the counter value is
+			// expressed in the retiring mode's encoding, and at the H40 hblank set
+			// point (358) it does not exist in an H32 line (active scan ends at
+			// 295, blanking resumes at 466). Flowing it into the new mode's
+			// operation tables indexed InternalOperationsH32[358] out of the
+			// 342-entry table. Translate the counter between the two encodings
+			// at the equivalent raster event: we are exactly at the retiring
+			// mode's hblank set point, so the corresponding position in the new
+			// mode is its own hblank set point. The main digital path applies
+			// the same translation to _hcounter so the two stay in sync.
+			if ((_renderDigitalScreenModeRS0Active != screenModeRS0ActivePrevious) || (_renderDigitalScreenModeRS1Active != screenModeRS1ActivePrevious))
+			{
+				_renderDigitalHCounterPos = hscanSettings->hblankSetPoint;
+			}
 		}
 
 		// If we've reached a point where vertical screen mode settings need to be latched,

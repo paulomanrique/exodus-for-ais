@@ -374,6 +374,31 @@ def check_active_disassembly(client, checker):
         checker.equal(targets, [0x00FFFE00, 0x200], "the reset vectors resolve to the initial SSP and PC")
 
 
+def check_sram(daemon, checker, rom_path):
+    """A cartridge declaring 32 KB of SRAM gets 32 KB: two bytes 512 apart
+    (the loader once mapped every SRAM through A1-A9, 512 bytes repeated) and
+    one near the top of the region keep what was written to each."""
+    print("-- backup RAM the size the header declares")
+    client = Client([daemon, "--base-path", REPO_ROOT], cwd=REPO_ROOT)
+    try:
+        client.send(
+            "initialize",
+            {"protocolVersion": "2025-06-18", "capabilities": {},
+             "clientInfo": {"name": "exodus-rom-test", "version": "1.0"}},
+        )
+        client.send("notifications/initialized", notification=True)
+        client.call_ok(checker, "session.load_module", {"path": MODULE_SYSTEM})
+        client.call_ok(checker, "session.load_rom", {"path": rom_path})
+        cells = [("0x200001", 0x11), ("0x200401", 0x22), ("0x20FFFF", 0x33)]
+        for address, value in cells:
+            client.call_ok(checker, "cpu.write_memory", {"device": "Main 68000", "address": address, "bytes": [value]})
+        for address, value in cells:
+            read_back = client.call_ok(checker, "cpu.read_memory", {"device": "Main 68000", "address": address, "length": 1})
+            checker.equal(read_back.get("bytes"), [value], f"SRAM at {address} keeps its own byte")
+    finally:
+        client.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--probe", required=True)
@@ -392,6 +417,11 @@ def main():
     check_module_loads(options.probe, checker)
     check_execution(options.probe, checker, rom_path, options.work_dir)
     check_mcp(options.daemon, checker, rom_path)
+
+    sram_rom_path = os.path.join(options.work_dir, "exodus-test-cartridge-sram.bin")
+    with open(sram_rom_path, "wb") as stream:
+        stream.write(make_test_rom.build_rom(sram=True))
+    check_sram(options.daemon, checker, sram_rom_path)
 
     print()
     print(f"  {checker.passed}/{checker.passed + checker.failed} checks passed")

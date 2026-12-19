@@ -190,8 +190,11 @@ def build_program():
 
 
 # ---------------------------------------------------------------------------- header
-def build_header():
-    """The 0x100 byte cartridge header at 0x100. Checksum is filled in later."""
+def build_header(sram=False):
+    """The 0x100 byte cartridge header at 0x100. Checksum is filled in later.
+
+    With sram, the header declares 32 KB of 8-bit backup RAM on the odd bytes
+    of $200001-$20FFFF ("RA", $F8, $20), for the loader's SRAM mapping."""
     def fixed(text, length):
         encoded = text.encode("ascii")
         if len(encoded) > length:
@@ -211,8 +214,12 @@ def build_header():
     # 0x1B0 backup RAM. The first two bytes must NOT be "RA", or the loader
     # detects SRAM and generates a RAM8 device and two extra bus mappings for a
     # cartridge that has none.
-    header += fixed("", 4)
-    header += struct.pack(">II", 0, 0)                              # 0x1B4 backup RAM start/end
+    if sram:
+        header += b"RA" + bytes([0xF8, 0x20])
+        header += struct.pack(">II", 0x00200001, 0x0020FFFF)       # 0x1B4 backup RAM start/end
+    else:
+        header += fixed("", 4)
+        header += struct.pack(">II", 0, 0)                          # 0x1B4 backup RAM start/end
     header += fixed("", 4)                                          # 0x1BC modem support
     header += fixed("", 48)                                         # 0x1C0 notes
     # 0x1F0 region. A single "U" rather than "JUE" so that the loader's region
@@ -232,7 +239,7 @@ def mega_drive_checksum(image):
 
 
 # ---------------------------------------------------------------------------- main
-def build_rom():
+def build_rom(sram=False):
     image = bytearray(ROM_SIZE)
 
     # Vector table. Vector 0 is the initial supervisor stack pointer and vector 1
@@ -244,7 +251,7 @@ def build_rom():
     for vector in range(2, 64):
         struct.pack_into(">I", image, vector * 4, ADDR_TRAP)
 
-    place(image, 0x100, build_header())
+    place(image, 0x100, build_header(sram))
 
     for address, data in build_program():
         place(image, address, data)
